@@ -1,11 +1,12 @@
 @AGENTS.md
-@memory/project-context.md
-@memory/decisions.md
-@memory/progress.md
 
 ## Claude Code specifics
-- Follow `.claude/rules/` (some rules apply only to matching paths).
-- Use the commands in `.claude/commands/` for repeatable steps (`/new-instruction`, `/failure-tests`, `/security-check`, `/update-progress`).
-- Delegate reviews to the subagents in `.claude/agents/` when a change touches money-moving or authority logic.
-- Playbooks live in `workflows/`. Read the matching one before a feature, bug fix or review.
-- After each completed step, update `memory/progress.md`.
+- Non-trivial changes: start in plan mode (Shift+Tab) and wait for my approval before editing.
+- Verify your own work (once the Anchor project is scaffolded), from the repo root:
+  - `cargo fmt --all -- --check`
+  - `cargo clippy --all-targets -- -D warnings`
+  - `pnpm --dir app lint` and `pnpm --dir app test`
+- I run every `anchor` and `solana` command myself (they are denied in settings). When a step needs one, print the exact command, then wait for my output. If a test needs the built `.so`, ask me to run `anchor build`.
+- Decisions log: `docs/decisions.md`. Session handoff: `memory/progress.md`. Read them only when the task needs them; never assume their content.
+- Before I commit, run the `security-review` skill on changed files under `programs/`.
+<!-- Maintainer note: keep this file under 40 lines; @imports load in full every session. -->

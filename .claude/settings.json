@@ -1,41 +1,63 @@
 {
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
     "allow": [
       "Bash(pnpm *)",
-      "Bash(git status*)",
-      "Bash(git diff*)",
-      "Bash(git log*)",
-      "Bash(cargo fmt*)",
-      "Bash(cargo check*)",
-      "Bash(cargo clippy*)"
+      "Bash(git status)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(cargo fmt *)",
+      "Bash(cargo check *)",
+      "Bash(cargo clippy *)",
+      "Bash(cargo test *)"
+    ],
+    "ask": [
+      "Bash(pnpm dlx *)",
+      "Bash(pnpm add *)"
     ],
     "deny": [
       "Bash(npm *)",
       "Bash(npx *)",
       "Bash(yarn *)",
-      "Bash(git push*)",
-      "Bash(git commit*)",
-      "Read(**/.env)",
-      "Read(**/.env.*)",
-      "Read(**/*-keypair.json)",
-      "Read(**/id.json)",
-      "Read(~/.config/solana/**)"
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(anchor *)",
+      "Bash(solana *)",
+      "Bash(solana-keygen *)",
+      "Read(.env)",
+      "Read(.env.*)",
+      "Edit(.env)",
+      "Edit(.env.*)",
+      "Read(./target/deploy/*.json)",
+      "Edit(./target/deploy/*.json)",
+      "Read(**/*keypair*.json)",
+      "Edit(**/*keypair*.json)",
+      "Read(~/.config/solana/**)",
+      "Edit(~/.config/solana/**)"
     ]
   },
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Write|Edit|MultiEdit",
+        "matcher": "Edit|Write|MultiEdit|Read|Bash",
         "hooks": [
-          { "type": "command", "command": ".claude/hooks/block-sensitive-writes.sh" }
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/protect-secrets.sh\"",
+            "timeout": 10
+          }
         ]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "Write|Edit|MultiEdit",
+        "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "command": ".claude/hooks/post-edit-format.sh" }
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/rustfmt-on-save.sh\"",
+            "timeout": 30
+          }
         ]
       }
     ]
