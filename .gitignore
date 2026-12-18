@@ -1,11 +1,13 @@
 # Rust / Anchor build output
 target/
+**/*.rs.bk
 .anchor/
 test-ledger/
 .surfpool/
 
 # Node
 node_modules/
+.yarn/
 dist/
 .vite/
 *.log
