@@ -1,0 +1,31 @@
+# Rust / Anchor build output
+target/
+.anchor/
+test-ledger/
+.surfpool/
+
+# Node
+node_modules/
+dist/
+.vite/
+*.log
+
+# Secrets: never commit keypairs, wallets or env files
+.env
+.env.*
+!.env.example
+*-keypair.json
+id.json
+*.pem
+*.key
+wallet*.json
+
+# Personal / local Claude Code files
+CLAUDE.local.md
+.claude/settings.local.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
