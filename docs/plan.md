@@ -1,6 +1,18 @@
-# App 1 · Token-gated voting dApp: design plan (v0.1, NOT approved yet)
+# App 1 · Token-gated voting dApp: design plan (v1.0, APPROVED 18/12/2026)
 
-Status: planning only. No code until Sandro approves this plan (Rule 6). Date: 18/12/2026.
+Status: APPROVED by Sandro on 18/12/2026. Code may start, in plan mode and tests first. Where section 0 and a later section disagree, section 0 wins.
+
+## 0. Approved decisions and scope (18/12/2026)
+
+1. Design B (deposit escrow + vote lock), soulbound Token-2022 badge as the gate, fungible token as the weight.
+2. Quorum gap fix: a voter can vote a proposal only if their last deposit happened at or before `proposal.voting_starts_at`. Later deposits do not count for already-open proposals. Implementation: `Voter.last_deposit_at: i64` (set in `deposit`), checked in `cast_vote` (error `DepositTooLate`). Voter account grows from 159 to 167 bytes including the discriminator (see section 7; recompute with `INIT_SPACE`).
+3. Differentiator: per-proposal quadratic weighting (`WeightMode::{Linear, Quadratic}`).
+4. Build order: MVP on a classic SPL mint first; the Token-2022 badge comes after the MVP works.
+5. Scope: medium, aimed at a portfolio piece (no launch intended). 14 instructions: the 9 MVP ones + `issue_membership`, `revoke_membership`, `close_vote_record`, `close_proposal` + quadratic mode. Optional extras (STRETCH): `change_vote`, `set_delegate`, `update_realm_config`.
+6. README headline: a closed-group vote (for example a bootcamp cohort picking demo-day topics) where each member's voice depends on a non-transferable badge and locked tokens, and whales weigh less thanks to quadratic voting.
+7. Realm authority: a single wallet on devnet, documented as a trust assumption.
+8. Tests run on localnet; deployments target devnet only; never mainnet.
+
 Source: the research report of 18/12/2026 (Anchor 1.x docs, Realms / SPL Governance docs, OpenZeppelin, Snapshot, Metaplex, Token-2022 docs, post-mortems) plus my own observations. Items that are my inference are marked <b>➕</b>. Sizes and rent figures are hand-computed and must be checked against `INIT_SPACE` and `getMinimumBalanceForRentExemption` before relying on them.
 
 ## 1. What the app is (one paragraph)
@@ -119,11 +131,12 @@ Seeds `[b"voter", realm, owner]`. Closable (V1) when `deposited == 0 && active_p
 | delegate | Option<Pubkey> | 33 |
 | deposited | u64 | 8 |
 | lock_until | i64 | 8 |
+| last_deposit_at | i64 | 8 |
 | active_proposals | u8 | 1 |
 | votes_cast | u32 | 4 |
 | bump | u8 | 1 |
 | reserved | [u8; 32] | 32 |
-| <b>Total</b> | | <b>151 + 8 = 159</b> |
+| <b>Total</b> | | <b>159 + 8 = 167</b> |
 
 ### Proposal
 
@@ -182,11 +195,11 @@ General rules: `Interface<TokenInterface>` and `InterfaceAccount<Mint / TokenAcc
 |---|---|---|---|---|---|
 | 1 | initialize_realm | MVP | authority | name ≤ 32; bps ≤ 10_000; threshold ≥ 5_000; 0 < min ≤ max secs; optionally reject mints with TransferFee / TransferHook | Creates realm and vault |
 | 2 | create_voter | MVP | owner | if gate set: badge amount ≥ 1 | Creates voter |
-| 3 | deposit | MVP | owner | amount > 0; mint and token program pinned | transfer_checked in; credit the RECEIVED amount (vault delta after reload) |
+| 3 | deposit | MVP | owner | amount > 0; mint and token program pinned | transfer_checked in; credit the RECEIVED amount (vault delta after reload); set `last_deposit_at = now` |
 | 4 | withdraw | MVP | owner | amount > 0; ≤ deposited; `now >= lock_until`; `active_proposals == 0` | transfer_checked out, signed by realm PDA |
 | 5 | create_proposal | MVP | proposer | title 1..=64; uri ≤ 128; duration in range; deposited ≥ min weight; active < max | Draft; snapshot bps; id++ |
 | 6 | activate_proposal | MVP | proposer | state == Draft; total_deposited > 0 | Active; starts/ends; quorum_base |
-| 7 | cast_vote | MVP | owner or delegate | Active; in window; signer is owner or delegate; deposited > 0; [V1] badge | Weight into tally; lock_until = max(lock_until, ends_at); VoteRecord created |
+| 7 | cast_vote | MVP | owner or delegate | Active; in window; signer is owner or delegate; deposited > 0; `last_deposit_at <= proposal.voting_starts_at` (else DepositTooLate); [V1] badge | Weight into tally; lock_until = max(lock_until, ends_at); VoteRecord created |
 | 8 | change_vote | V1 | owner or delegate | same window checks; new ≠ old | Move weight |
 | 9 | finalize_proposal | MVP | anyone | Active; `now >= ends_at` | Succeeded / Defeated; proposer active -= 1 |
 | 10 | cancel_proposal | MVP | proposer or authority | Draft/Active; proposer only if Draft or no votes | Cancelled |
@@ -199,7 +212,7 @@ General rules: `Interface<TokenInterface>` and `InterfaceAccount<Mint / TokenAcc
 
 ### Errors (`VoteError`, numbered from 6000 in declaration order)
 
-`Unauthorized`, `InvalidState`, `VotingNotStarted`, `VotingEnded`, `VotingNotEnded`, `ZeroAmount`, `InsufficientDeposit`, `TokensLocked`, `BelowProposalThreshold`, `TooManyActiveProposals`, `InvalidBps`, `InvalidDuration`, `StringTooLong`, `WrongMint`, `NotAMember`, `Overflow`, `SameChoice`, `HasVotes`, `NoWeight`, `UnsupportedMintExtension`, `ProposalNotTerminal`.
+`Unauthorized`, `InvalidState`, `VotingNotStarted`, `VotingEnded`, `VotingNotEnded`, `ZeroAmount`, `InsufficientDeposit`, `TokensLocked`, `BelowProposalThreshold`, `TooManyActiveProposals`, `InvalidBps`, `InvalidDuration`, `StringTooLong`, `WrongMint`, `NotAMember`, `Overflow`, `SameChoice`, `HasVotes`, `NoWeight`, `UnsupportedMintExtension`, `ProposalNotTerminal`, `DepositTooLate`.
 
 ### Events (`emit!`)
 
@@ -255,6 +268,7 @@ Stack: mocha + `@anchor-lang/core`; LiteSVM optional for clock control.
 | 29 | withdraw after lock | Balances restored |
 | 30 | revoked badge then vote | NotAMember |
 | 31 | badge transfer attempt | NonTransferable error |
+| 32 | deposit after voting started, then vote that proposal | DepositTooLate |
 
 Reconciliation invariants to assert after every flow:
 - `vault.amount == realm.total_deposited == Σ voter.deposited`.
@@ -309,7 +323,7 @@ Cut first, in order: quadratic mode → delegation → close instructions → ba
 - `CpiContext::new(Token::id(), cpi_accounts)` (no program `AccountInfo`); `UncheckedAccount` instead of `AccountInfo`.
 - 1.1.x: Rust MSRV 1.89, Node >= 20.18. Newer releases exist (1.2.0, 1.2.2 with Token-2022 safety fixes); stay on 1.1.2 for this project and mention it in the README.
 
-## 15. Open questions for Sandro (decide before coding)
+## 15. Open questions (ANSWERED 18/12/2026, see section 0)
 
 1. <b>Confirm design B</b> (deposit escrow + vote lock) and the badge-as-gate idea.
 2. Is the quadratic mode the differentiator you want, or do you prefer another (for example delegation)?
