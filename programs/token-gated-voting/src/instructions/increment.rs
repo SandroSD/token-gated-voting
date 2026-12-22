@@ -1,6 +1,6 @@
 use anchor_lang::prelude::*;
 
-use crate::{constants::*, error::ErrorCode, state::Counter};
+use crate::{constants::*, error::VoteError, state::Counter};
 
 #[derive(Accounts)]
 pub struct Increment<'info> {
@@ -13,12 +13,9 @@ pub fn handle_increment(ctx: Context<Increment>) -> Result<()> {
     require_keys_eq!(
         ctx.accounts.counter.authority,
         ctx.accounts.authority.key(),
-        ErrorCode::Unauthorized,
+        VoteError::Unauthorized,
     );
-    require!(
-        ctx.accounts.counter.count < MAX_COUNT,
-        ErrorCode::CounterOverflow,
-    );
+    require!(ctx.accounts.counter.count < MAX_COUNT, VoteError::Overflow,);
 
     ctx.accounts.counter.count += 1;
     msg!(
