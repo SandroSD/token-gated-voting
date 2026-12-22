@@ -81,7 +81,12 @@ mod tests {
             if sq > 0 {
                 assert_eq!(isqrt_u64(sq - 1), k.saturating_sub(1), "isqrt({})", sq - 1);
             }
-            assert_eq!(isqrt_u64(sq + 1), if k == 0 { 1 } else { k }, "isqrt({})", sq + 1);
+            assert_eq!(
+                isqrt_u64(sq + 1),
+                if k == 0 { 1 } else { k },
+                "isqrt({})",
+                sq + 1
+            );
         }
     }
 
@@ -99,7 +104,9 @@ mod tests {
         // Deterministic pseudo-random values across the whole u64 range (LCG, no extra crates).
         let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
         for _ in 0..10_000 {
-            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             let r = isqrt_u64(x) as u128;
             assert!(r * r <= x as u128, "r*r > n for n={x}");
             assert!((r + 1) * (r + 1) > x as u128, "(r+1)^2 <= n for n={x}");
