@@ -3,10 +3,13 @@ import { Program } from "@anchor-lang/core";
 import {
   createAssociatedTokenAccountInstruction,
   createInitializeMint2Instruction,
+  createInitializePermanentDelegateInstruction,
   createMintToInstruction,
+  ExtensionType,
   getAccount,
   getAssociatedTokenAddressSync,
   getMinimumBalanceForRentExemptMint,
+  getMintLen,
   MINT_SIZE,
   TOKEN_PROGRAM_ID,
   TOKEN_2022_PROGRAM_ID,
@@ -53,14 +56,15 @@ describe("token-gated-voting", () => {
   const initRealm = (
     args: ReturnType<typeof validArgs>,
     tokenProgram = TOKEN_PROGRAM_ID,
-    realmOverride?: anchor.web3.PublicKey
+    realmOverride?: anchor.web3.PublicKey,
+    governanceMint: anchor.web3.PublicKey = mint
   ) => {
     const realm = realmOverride ?? realmPda(authority.publicKey, args.name);
     return program.methods
       .initializeRealm(args)
       .accountsPartial({
         authority: authority.publicKey,
-        governanceMint: mint,
+        governanceMint,
         realm,
         vault: vaultPda(realm),
         tokenProgram,
@@ -115,6 +119,41 @@ describe("token-gated-voting", () => {
   // Sends instructions through the provider (the path the program calls already use).
   const sendIxs = (ixs: anchor.web3.TransactionInstruction[]) =>
     provider.sendAndConfirm(new anchor.web3.Transaction().add(...ixs), [], confirmed);
+
+  // Creates a Token-2022 mint with the given extensions. `initExtensions` returns the extension
+  // initialisation instructions; they must come before the mint initialisation.
+  const newMint2022 = async (
+    extensions: ExtensionType[],
+    initExtensions: (mint: anchor.web3.PublicKey) => anchor.web3.TransactionInstruction[],
+    decimals = 9,
+    mintAuthority: anchor.web3.PublicKey = authority.publicKey
+  ) => {
+    const mintKeypair = Keypair.generate();
+    const space = getMintLen(extensions);
+    const lamports = await provider.connection.getMinimumBalanceForRentExemption(space);
+    await provider.sendAndConfirm(
+      new anchor.web3.Transaction().add(
+        SystemProgram.createAccount({
+          fromPubkey: authority.publicKey,
+          newAccountPubkey: mintKeypair.publicKey,
+          space,
+          lamports,
+          programId: TOKEN_2022_PROGRAM_ID,
+        }),
+        ...initExtensions(mintKeypair.publicKey),
+        createInitializeMint2Instruction(
+          mintKeypair.publicKey,
+          decimals,
+          mintAuthority,
+          null,
+          TOKEN_2022_PROGRAM_ID
+        )
+      ),
+      [mintKeypair],
+      confirmed
+    );
+    return mintKeypair.publicKey;
+  };
 
   // Creates a 9-decimals SPL mint whose mint authority is the test wallet.
   const newMint = async () => {
@@ -493,6 +532,25 @@ describe("token-gated-voting", () => {
     it("rejects a token program that does not own the mint", async () => {
       // The exact error is UNVERIFIED: the vault init CPI may fail before the WrongMint constraint.
       await expectRejected(initRealm(validArgs(uniqueName("tp")), TOKEN_2022_PROGRAM_ID));
+    });
+
+    it("accepts a Token-2022 governance mint with no extensions", async () => {
+      const mint2022 = await newMint2022([], () => []);
+      const name = uniqueName("t22");
+      await initRealm(validArgs(name), TOKEN_2022_PROGRAM_ID, undefined, mint2022);
+      const realm = await program.account.realm.fetch(realmPda(authority.publicKey, name));
+      expect(realm.governanceMint.toBase58()).to.equal(mint2022.toBase58());
+      expect(realm.governanceTokenProgram.toBase58()).to.equal(TOKEN_2022_PROGRAM_ID.toBase58());
+    });
+
+    it("rejects a governance mint with a permanent delegate (UnsupportedMintExtension)", async () => {
+      const risky = await newMint2022([ExtensionType.PermanentDelegate], (m) => [
+        createInitializePermanentDelegateInstruction(m, authority.publicKey, TOKEN_2022_PROGRAM_ID),
+      ]);
+      await expectErrorCode(
+        initRealm(validArgs(uniqueName("pd")), TOKEN_2022_PROGRAM_ID, undefined, risky),
+        "UnsupportedMintExtension"
+      );
     });
   });
 

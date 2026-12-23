@@ -6,7 +6,10 @@ use crate::{
     error::VoteError,
     events::RealmCreated,
     state::Realm,
-    utils::validation::{validate_realm_name, validate_realm_params},
+    utils::{
+        extensions::{check_governance_extensions, read_extension_types},
+        validation::{validate_realm_name, validate_realm_params},
+    },
 };
 
 /// Arguments grouped in one struct so the PDA seeds can read `args.name`.
@@ -71,6 +74,11 @@ pub fn handle_initialize_realm(
         args.quorum_bps,
         args.pass_threshold_bps,
     )?;
+
+    // Reject governance mints whose extensions would break deposit accounting or let a third
+    // party move vault funds.
+    let extensions = read_extension_types(&ctx.accounts.governance_mint.to_account_info())?;
+    check_governance_extensions(&extensions)?;
 
     let realm_key = ctx.accounts.realm.key();
     let realm = &mut ctx.accounts.realm;
