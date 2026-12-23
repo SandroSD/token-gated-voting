@@ -1,8 +1,11 @@
 //! Pure validation helpers. They return `VoteError` directly (not the Anchor `Result`)
 //! so they are unit-testable without a validator and reusable by `update_realm_config`.
 
-use crate::constants::{MAX_BPS, MAX_REALM_NAME_LEN, MIN_PASS_THRESHOLD_BPS};
+use crate::constants::{
+    MAX_BPS, MAX_REALM_NAME_LEN, MAX_TITLE_LEN, MAX_URI_LEN, MIN_PASS_THRESHOLD_BPS,
+};
 use crate::error::VoteError;
+use crate::state::ProposalState;
 
 /// The name is used as a PDA seed, so its length is measured in bytes (UTF-8).
 pub fn validate_realm_name(name: &str) -> Result<(), VoteError> {
@@ -27,6 +30,57 @@ pub fn validate_realm_params(
     }
     if min_voting_secs <= 0 || min_voting_secs > max_voting_secs {
         return Err(VoteError::InvalidDuration);
+    }
+    Ok(())
+}
+
+/// Plan section 8, instruction #5: title 1..=64 bytes, uri <= 128 bytes, duration inside the
+/// realm range. An empty title also returns StringTooLong: the approved error list has no
+/// dedicated variant for it.
+pub fn validate_proposal_input(
+    title: &str,
+    description_uri: &str,
+    voting_secs: i64,
+    min_voting_secs: i64,
+    max_voting_secs: i64,
+) -> Result<(), VoteError> {
+    if title.is_empty() || title.len() > MAX_TITLE_LEN {
+        return Err(VoteError::StringTooLong);
+    }
+    if description_uri.len() > MAX_URI_LEN {
+        return Err(VoteError::StringTooLong);
+    }
+    if !(min_voting_secs..=max_voting_secs).contains(&voting_secs) {
+        return Err(VoteError::InvalidDuration);
+    }
+    Ok(())
+}
+
+/// Plan section 8, instruction #7. The voting window is [starts_at, ends_at): a vote exactly at
+/// `ends_at` is too late. Order: InvalidState, VotingNotStarted, VotingEnded, DepositTooLate, NoWeight.
+pub fn check_can_vote(
+    state: ProposalState,
+    now: i64,
+    voting_starts_at: i64,
+    voting_ends_at: i64,
+    last_deposit_at: i64,
+    deposited: u64,
+) -> Result<(), VoteError> {
+    if state != ProposalState::Active {
+        return Err(VoteError::InvalidState);
+    }
+    if now < voting_starts_at {
+        return Err(VoteError::VotingNotStarted);
+    }
+    if now >= voting_ends_at {
+        return Err(VoteError::VotingEnded);
+    }
+    // Quorum gap fix: tokens deposited after voting opened cannot vote on this proposal.
+    if last_deposit_at > voting_starts_at {
+        return Err(VoteError::DepositTooLate);
+    }
+    if deposited == 0 {
+        return Err(VoteError::NoWeight);
     }
     Ok(())
 }
@@ -152,5 +206,91 @@ mod tests {
     fn withdraw_allowed_at_exact_unlock_time_and_for_full_balance() {
         assert!(check_withdraw(100, 50, 100, 100, 0).is_ok());
         assert!(check_withdraw(100, 100, 100, 100, 0).is_ok());
+    }
+
+    #[test]
+    fn proposal_text_limits() {
+        let ok = |t: &str, u: &str| validate_proposal_input(t, u, 100, 60, 1_000);
+        assert!(ok("a", "").is_ok());
+        assert!(ok(&"t".repeat(64), &"u".repeat(128)).is_ok());
+        assert!(matches!(ok("", ""), Err(VoteError::StringTooLong)));
+        assert!(matches!(
+            ok(&"t".repeat(65), ""),
+            Err(VoteError::StringTooLong)
+        ));
+        assert!(matches!(
+            ok("a", &"u".repeat(129)),
+            Err(VoteError::StringTooLong)
+        ));
+    }
+
+    #[test]
+    fn proposal_duration_must_fit_the_realm_range() {
+        let run = |secs: i64| validate_proposal_input("a", "", secs, 60, 1_000);
+        assert!(run(60).is_ok());
+        assert!(run(1_000).is_ok());
+        assert!(matches!(run(59), Err(VoteError::InvalidDuration)));
+        assert!(matches!(run(1_001), Err(VoteError::InvalidDuration)));
+        assert!(matches!(run(-1), Err(VoteError::InvalidDuration)));
+    }
+
+    // ---- check_can_vote ----
+    const START: i64 = 1_000;
+    const END: i64 = 2_000;
+
+    fn vote(state: ProposalState, now: i64, last_deposit: i64, deposited: u64) -> Result<(), VoteError> {
+        check_can_vote(state, now, START, END, last_deposit, deposited)
+    }
+
+    #[test]
+    fn vote_allowed_inside_the_window() {
+        assert!(vote(ProposalState::Active, START, 0, 10).is_ok());
+        assert!(vote(ProposalState::Active, END - 1, START, 10).is_ok());
+    }
+
+    #[test]
+    fn vote_needs_an_active_proposal() {
+        for state in [
+            ProposalState::Draft,
+            ProposalState::Succeeded,
+            ProposalState::Defeated,
+            ProposalState::Cancelled,
+        ] {
+            assert!(matches!(vote(state, 1_500, 0, 10), Err(VoteError::InvalidState)));
+        }
+    }
+
+    #[test]
+    fn vote_window_is_half_open() {
+        assert!(matches!(
+            vote(ProposalState::Active, START - 1, 0, 10),
+            Err(VoteError::VotingNotStarted)
+        ));
+        assert!(matches!(
+            vote(ProposalState::Active, END, 0, 10),
+            Err(VoteError::VotingEnded)
+        ));
+        assert!(matches!(
+            vote(ProposalState::Active, END + 500, 0, 10),
+            Err(VoteError::VotingEnded)
+        ));
+    }
+
+    #[test]
+    fn late_deposits_cannot_vote() {
+        assert!(matches!(
+            vote(ProposalState::Active, 1_500, START + 1, 10),
+            Err(VoteError::DepositTooLate)
+        ));
+        // A deposit in the same second voting opened still counts.
+        assert!(vote(ProposalState::Active, 1_500, START, 10).is_ok());
+    }
+
+    #[test]
+    fn empty_deposit_has_no_weight() {
+        assert!(matches!(
+            vote(ProposalState::Active, 1_500, 0, 0),
+            Err(VoteError::NoWeight)
+        ));
     }
 }

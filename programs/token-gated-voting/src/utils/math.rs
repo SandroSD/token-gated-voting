@@ -44,6 +44,15 @@ pub fn meets_bps(part: u128, total: u128, bps: u16) -> Option<bool> {
     Some(left >= right)
 }
 
+/// Voting weight of `deposited` raw base units under the proposal's weight mode.
+/// Linear: one unit, one vote. Quadratic: integer square root of the deposit.
+pub fn vote_weight(mode: crate::state::WeightMode, deposited: u64) -> u64 {
+    match mode {
+        crate::state::WeightMode::Linear => deposited,
+        crate::state::WeightMode::Quadratic => quadratic_weight(deposited),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,5 +150,16 @@ mod tests {
     fn meets_bps_overflow_returns_none() {
         assert_eq!(meets_bps(u128::MAX, 1, 5_000), None);
         assert_eq!(meets_bps(1, u128::MAX, 10_000), None);
+    }
+
+    #[test]
+    fn vote_weight_follows_the_mode() {
+        use crate::state::WeightMode;
+        assert_eq!(vote_weight(WeightMode::Linear, 10_000), 10_000);
+        assert_eq!(vote_weight(WeightMode::Quadratic, 10_000), 100);
+        assert_eq!(vote_weight(WeightMode::Linear, 0), 0);
+        assert_eq!(vote_weight(WeightMode::Quadratic, 0), 0);
+        // A whale gets less than proportional weight in quadratic mode.
+        assert!(vote_weight(WeightMode::Quadratic, 1_000_000) < 1_000_000 / 100);
     }
 }

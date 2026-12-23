@@ -205,6 +205,100 @@ describe("token-gated-voting", () => {
   const balance = async (account: anchor.web3.PublicKey) =>
     Number((await getAccount(provider.connection, account)).amount);
 
+  const proposalPda = (realm: anchor.web3.PublicKey, id: number) =>
+    PublicKey.findProgramAddressSync(
+      [Buffer.from("proposal"), realm.toBuffer(), new BN(id).toArrayLike(Buffer, "le", 8)],
+      program.programId
+    )[0];
+
+  // Realm with overridden parameters (everything else as in `validArgs`).
+  const newRealmWith = async (prefix: string, overrides: Partial<ReturnType<typeof validArgs>> = {}) => {
+    const args = { ...validArgs(uniqueName(prefix)), ...overrides };
+    await initRealm(args);
+    return realmPda(authority.publicKey, args.name);
+  };
+
+  // A user with a voter record and `deposited` tokens in the vault.
+  const newMember = async (realm: anchor.web3.PublicKey, deposited: number) => {
+    const u = await newUser(Math.max(deposited, 1) * 2);
+    await createVoter(realm, u);
+    if (deposited > 0) await deposit(realm, u, deposited);
+    return u;
+  };
+
+  const createProposal = (
+    realm: anchor.web3.PublicKey,
+    u: User,
+    id: number,
+    o: { title?: string; uri?: string; secs?: number; mode?: object } = {}
+  ) =>
+    program.methods
+      .createProposal(
+        o.title ?? "Fund the next workshop",
+        o.uri ?? "ipfs://example",
+        Array(32).fill(7),
+        new BN(o.secs ?? 3_600),
+        (o.mode ?? { linear: {} }) as any
+      )
+      .accountsPartial({
+        proposer: u.user.publicKey,
+        realm,
+        voter: voterPda(realm, u.user.publicKey),
+        proposal: proposalPda(realm, id),
+        systemProgram: SystemProgram.programId,
+      })
+      .signers([u.user])
+      .rpc();
+
+  const activateProposal = (realm: anchor.web3.PublicKey, signer: User, id: number) =>
+    program.methods
+      .activateProposal()
+      .accountsPartial({ proposer: signer.user.publicKey, realm, proposal: proposalPda(realm, id) })
+      .signers([signer.user])
+      .rpc();
+
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const voteRecordPda = (proposal: anchor.web3.PublicKey, owner: anchor.web3.PublicKey) =>
+    PublicKey.findProgramAddressSync(
+      [Buffer.from("vote"), proposal.toBuffer(), owner.toBuffer()],
+      program.programId
+    )[0];
+
+  // `signer` signs; `owner` is whose deposit votes (defaults to the signer).
+  const castVote = (
+    realm: anchor.web3.PublicKey,
+    id: number,
+    signer: User,
+    choice: "yes" | "no" | "abstain",
+    owner: User = signer
+  ) => {
+    const proposal = proposalPda(realm, id);
+    return program.methods
+      .castVote({ [choice]: {} } as any)
+      .accountsPartial({
+        signer: signer.user.publicKey,
+        realm,
+        voter: voterPda(realm, owner.user.publicKey),
+        proposal,
+        voteRecord: voteRecordPda(proposal, owner.user.publicKey),
+        systemProgram: SystemProgram.programId,
+      })
+      .signers([signer.user])
+      .rpc();
+  };
+
+  // Creates and activates proposal `id` in one go.
+  const openProposal = async (
+    realm: anchor.web3.PublicKey,
+    proposer: User,
+    id: number,
+    o: { secs?: number; mode?: object } = {}
+  ) => {
+    await createProposal(realm, proposer, id, o);
+    await activateProposal(realm, proposer, id);
+  };
+
   before(async () => {
     // Test #1 setup: a plain SPL mint with 9 decimals, mint authority = test wallet.
     mint = await newMint();
@@ -425,6 +519,227 @@ describe("token-gated-voting", () => {
       const voter = await program.account.voter.fetch(voterPda(realm, member.user.publicKey));
       expect(voter.deposited.toNumber()).to.equal(0);
       expect(await balance(vaultPda(realm))).to.equal(0);
+    });
+  });
+
+  // ---- plan section 10: create_proposal (tests #7, #8, #9) ----
+  describe("create_proposal", () => {
+    it("creates a Draft proposal, snapshots the parameters and counts it as active", async () => {
+      const realm = await newRealm("cp");
+      const m = await newMember(realm, 2_000);
+      await createProposal(realm, m, 0);
+
+      const proposal = await program.account.proposal.fetch(proposalPda(realm, 0));
+      expect(proposal.state).to.deep.equal({ draft: {} });
+      expect(proposal.weightMode).to.deep.equal({ linear: {} });
+      expect(proposal.id.toNumber()).to.equal(0);
+      expect(proposal.proposer.toBase58()).to.equal(m.user.publicKey.toBase58());
+      expect(proposal.title).to.equal("Fund the next workshop");
+      expect(proposal.votingSecs.toNumber()).to.equal(3_600);
+      expect(proposal.votingStartsAt.toNumber()).to.equal(0);
+      expect(proposal.quorumBps).to.equal(2_000);
+      expect(proposal.passThresholdBps).to.equal(5_000);
+      expect(proposal.yesWeight.toNumber()).to.equal(0);
+      expect(proposal.voteCount).to.equal(0);
+
+      expect((await program.account.realm.fetch(realm)).proposalCount.toNumber()).to.equal(1);
+      const voter = await program.account.voter.fetch(voterPda(realm, m.user.publicKey));
+      expect(voter.activeProposals).to.equal(1);
+    });
+
+    it("assigns consecutive ids", async () => {
+      const realm = await newRealm("cpid");
+      const m = await newMember(realm, 2_000);
+      await createProposal(realm, m, 0);
+      await createProposal(realm, m, 1);
+      expect((await program.account.proposal.fetch(proposalPda(realm, 1))).id.toNumber()).to.equal(1);
+    });
+
+    it("#7 rejects a proposer below the minimum weight (BelowProposalThreshold)", async () => {
+      const realm = await newRealm("cpmin");
+      const poor = await newMember(realm, 999);
+      await expectErrorCode(createProposal(realm, poor, 0), "BelowProposalThreshold");
+      const none = await newMember(realm, 0);
+      await expectErrorCode(createProposal(realm, none, 0), "BelowProposalThreshold");
+    });
+
+    it("#8 rejects more open proposals than the realm allows (TooManyActiveProposals)", async () => {
+      const realm = await newRealm("cpmax"); // maxActiveProposals = 3
+      const m = await newMember(realm, 2_000);
+      await createProposal(realm, m, 0);
+      await createProposal(realm, m, 1);
+      await createProposal(realm, m, 2);
+      await expectErrorCode(createProposal(realm, m, 3), "TooManyActiveProposals");
+    });
+
+    it("#9 rejects a title longer than 64 bytes and an empty title (StringTooLong)", async () => {
+      const realm = await newRealm("cptit");
+      const m = await newMember(realm, 2_000);
+      await expectErrorCode(createProposal(realm, m, 0, { title: "t".repeat(65) }), "StringTooLong");
+      await expectErrorCode(createProposal(realm, m, 0, { title: "" }), "StringTooLong");
+    });
+
+    it("rejects a URI longer than 128 bytes (StringTooLong)", async () => {
+      const realm = await newRealm("cpuri");
+      const m = await newMember(realm, 2_000);
+      await expectErrorCode(createProposal(realm, m, 0, { uri: "u".repeat(129) }), "StringTooLong");
+    });
+
+    it("#9 rejects a duration outside the realm range (InvalidDuration)", async () => {
+      const realm = await newRealm("cpdur"); // 60s to 7 days
+      const m = await newMember(realm, 2_000);
+      await expectErrorCode(createProposal(realm, m, 0, { secs: 59 }), "InvalidDuration");
+      await expectErrorCode(createProposal(realm, m, 0, { secs: 7 * 24 * 3600 + 1 }), "InvalidDuration");
+    });
+
+    it("blocks withdrawals while the proposer has an open proposal (TokensLocked)", async () => {
+      const realm = await newRealm("cplock");
+      const m = await newMember(realm, 2_000);
+      await createProposal(realm, m, 0);
+      await expectErrorCode(withdraw(realm, m, 100), "TokensLocked");
+    });
+  });
+
+  // ---- plan section 10: activate_proposal (test #10) ----
+  describe("activate_proposal", () => {
+    it("moves a Draft to Active with the voting window and quorum base", async () => {
+      const realm = await newRealm("ap");
+      const m = await newMember(realm, 2_000);
+      await newMember(realm, 3_000); // total deposited becomes 5_000
+      await createProposal(realm, m, 0, { secs: 120 });
+      await activateProposal(realm, m, 0);
+
+      const p = await program.account.proposal.fetch(proposalPda(realm, 0));
+      expect(p.state).to.deep.equal({ active: {} });
+      expect(p.votingStartsAt.toNumber()).to.be.greaterThan(0);
+      expect(p.votingEndsAt.toNumber()).to.equal(p.votingStartsAt.toNumber() + 120);
+      expect(p.quorumBase.toNumber()).to.equal(5_000);
+    });
+
+    it("#10 rejects activation by someone who is not the proposer (Unauthorized)", async () => {
+      const realm = await newRealm("apun");
+      const m = await newMember(realm, 2_000);
+      const stranger = await newUser(0);
+      await createProposal(realm, m, 0);
+      await expectErrorCode(activateProposal(realm, stranger, 0), "Unauthorized");
+    });
+
+    it("rejects activating twice (InvalidState)", async () => {
+      const realm = await newRealm("ap2");
+      const m = await newMember(realm, 2_000);
+      await createProposal(realm, m, 0);
+      await activateProposal(realm, m, 0);
+      await expectErrorCode(activateProposal(realm, m, 0), "InvalidState");
+    });
+
+    it("rejects activation when nothing is deposited in the realm (NoWeight)", async () => {
+      const realm = await newRealmWith("apnw", { minWeightToPropose: new BN(0) });
+      const m = await newMember(realm, 0);
+      await createProposal(realm, m, 0);
+      await expectErrorCode(activateProposal(realm, m, 0), "NoWeight");
+    });
+  });
+
+  // ---- plan section 10: cast_vote (tests #11 to #15) ----
+  describe("cast_vote", () => {
+    it("#11 rejects a vote on a Draft proposal (InvalidState)", async () => {
+      const realm = await newRealm("cv11");
+      const m = await newMember(realm, 2_000);
+      await createProposal(realm, m, 0);
+      await expectErrorCode(castVote(realm, 0, m, "yes"), "InvalidState");
+    });
+
+    it("#12 linear votes land in the right tally and count raw tokens for quorum", async () => {
+      const realm = await newRealm("cv12");
+      const a = await newMember(realm, 2_000);
+      const b = await newMember(realm, 3_000);
+      const c = await newMember(realm, 1_000);
+      await openProposal(realm, a, 0);
+
+      await castVote(realm, 0, a, "yes");
+      await castVote(realm, 0, b, "no");
+      await castVote(realm, 0, c, "abstain");
+
+      const p = await program.account.proposal.fetch(proposalPda(realm, 0));
+      expect(p.yesWeight.toNumber()).to.equal(2_000);
+      expect(p.noWeight.toNumber()).to.equal(3_000);
+      expect(p.abstainWeight.toNumber()).to.equal(1_000);
+      expect(p.participatingRaw.toNumber()).to.equal(6_000);
+      expect(p.voteCount).to.equal(3);
+
+      const record = await program.account.voteRecord.fetch(voteRecordPda(proposalPda(realm, 0), a.user.publicKey));
+      expect(record.choice).to.deep.equal({ yes: {} });
+      expect(record.rawAmount.toNumber()).to.equal(2_000);
+      expect(record.weight.toNumber()).to.equal(2_000);
+      expect(record.changeCount).to.equal(0);
+
+      const voter = await program.account.voter.fetch(voterPda(realm, a.user.publicKey));
+      expect(voter.votesCast).to.equal(1);
+      expect(voter.lockUntil.toNumber()).to.equal(p.votingEndsAt.toNumber());
+    });
+
+    it("#13 rejects voting twice on the same proposal (record already in use)", async () => {
+      const realm = await newRealm("cv13");
+      const m = await newMember(realm, 2_000);
+      await openProposal(realm, m, 0);
+      await castVote(realm, 0, m, "yes");
+      await expectRejected(castVote(realm, 0, m, "no"));
+      const p = await program.account.proposal.fetch(proposalPda(realm, 0));
+      expect(p.voteCount).to.equal(1);
+    });
+
+    it("#14 rejects a vote after the voting window ended (VotingEnded)", async () => {
+      const realm = await newRealmWith("cv14", { minVotingSecs: new BN(1) });
+      const m = await newMember(realm, 2_000);
+      await openProposal(realm, m, 0, { secs: 2 });
+      await sleep(3_500);
+      await expectErrorCode(castVote(realm, 0, m, "yes"), "VotingEnded");
+    });
+
+    it("#15 keeps the tokens locked after voting (TokensLocked)", async () => {
+      const realm = await newRealm("cv15");
+      const m = await newMember(realm, 2_000);
+      await openProposal(realm, m, 0);
+      await castVote(realm, 0, m, "yes");
+      await expectErrorCode(withdraw(realm, m, 100), "TokensLocked");
+    });
+
+    it("rejects a signer who is neither the owner nor a delegate (Unauthorized)", async () => {
+      const realm = await newRealm("cvun");
+      const m = await newMember(realm, 2_000);
+      const stranger = await newUser(0);
+      await openProposal(realm, m, 0);
+      await expectErrorCode(castVote(realm, 0, stranger, "yes", m), "Unauthorized");
+    });
+
+    it("rejects a deposit made after voting opened (DepositTooLate)", async () => {
+      const realm = await newRealm("cvlate");
+      const m = await newMember(realm, 2_000);
+      await openProposal(realm, m, 0);
+      await sleep(2_000); // clock resolution is one second
+      await deposit(realm, m, 500);
+      await expectErrorCode(castVote(realm, 0, m, "yes"), "DepositTooLate");
+    });
+
+    it("rejects a voter with no deposit (NoWeight)", async () => {
+      const realm = await newRealm("cvnw");
+      const funded = await newMember(realm, 2_000);
+      const empty = await newMember(realm, 0);
+      await openProposal(realm, funded, 0);
+      await expectErrorCode(castVote(realm, 0, empty, "yes"), "NoWeight");
+    });
+
+    it("quadratic mode weighs the vote by the square root of the deposit", async () => {
+      const realm = await newRealm("cvq");
+      const whale = await newMember(realm, 10_000);
+      await openProposal(realm, whale, 0, { mode: { quadratic: {} } });
+      await castVote(realm, 0, whale, "yes");
+      const p = await program.account.proposal.fetch(proposalPda(realm, 0));
+      expect(p.yesWeight.toNumber()).to.equal(100); // isqrt(10_000)
+      expect(p.participatingRaw.toNumber()).to.equal(10_000); // quorum still counts raw tokens
+      const record = await program.account.voteRecord.fetch(voteRecordPda(proposalPda(realm, 0), whale.user.publicKey));
+      expect(record.rawAmount.toNumber()).to.equal(10_000);
+      expect(record.weight.toNumber()).to.equal(100);
     });
   });
 });

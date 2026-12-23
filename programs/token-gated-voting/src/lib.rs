@@ -35,4 +35,30 @@ pub mod token_gated_voting {
     pub fn withdraw(ctx: Context<Withdraw>, amount: u64) -> Result<()> {
         crate::instructions::withdraw::handle_withdraw(ctx, amount)
     }
+
+    pub fn create_proposal(
+        ctx: Context<CreateProposal>,
+        title: String,
+        description_uri: String,
+        description_hash: [u8; 32],
+        voting_secs: i64,
+        weight_mode: WeightMode,
+    ) -> Result<()> {
+        crate::instructions::create_proposal::handle_create_proposal(
+            ctx,
+            title,
+            description_uri,
+            description_hash,
+            voting_secs,
+            weight_mode,
+        )
+    }
+
+    pub fn activate_proposal(ctx: Context<ActivateProposal>) -> Result<()> {
+        crate::instructions::activate_proposal::handle_activate_proposal(ctx)
+    }
+
+    pub fn cast_vote(ctx: Context<CastVote>, choice: VoteChoice) -> Result<()> {
+        crate::instructions::cast_vote::handle_cast_vote(ctx, choice)
+    }
 }
