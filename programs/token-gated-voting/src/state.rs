@@ -1,10 +1,8 @@
-pub mod counter;
 pub mod proposal;
 pub mod realm;
 pub mod vote_record;
 pub mod voter;
 
-pub use counter::*;
 pub use proposal::*;
 pub use realm::*;
 pub use vote_record::*;
