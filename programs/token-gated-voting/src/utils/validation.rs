@@ -382,3 +382,34 @@ mod tests {
         }
     }
 }
+
+/// Plan section 8, instructions #14 and #15. Only a finished proposal can be closed, or have its
+/// vote records closed: Draft and Active are still in play.
+pub fn check_terminal(state: ProposalState) -> Result<(), VoteError> {
+    match state {
+        ProposalState::Draft | ProposalState::Active => Err(VoteError::ProposalNotTerminal),
+        ProposalState::Succeeded | ProposalState::Defeated | ProposalState::Cancelled => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod terminal_tests {
+    use super::*;
+
+    #[test]
+    fn only_finished_proposals_are_terminal() {
+        for state in [ProposalState::Draft, ProposalState::Active] {
+            assert!(matches!(
+                check_terminal(state),
+                Err(VoteError::ProposalNotTerminal)
+            ));
+        }
+        for state in [
+            ProposalState::Succeeded,
+            ProposalState::Defeated,
+            ProposalState::Cancelled,
+        ] {
+            assert!(check_terminal(state).is_ok());
+        }
+    }
+}

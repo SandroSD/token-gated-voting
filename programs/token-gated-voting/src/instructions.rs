@@ -1,6 +1,8 @@
 pub mod activate_proposal;
 pub mod cancel_proposal;
 pub mod cast_vote;
+pub mod close_proposal;
+pub mod close_vote_record;
 pub mod create_proposal;
 pub mod create_voter;
 pub mod deposit;
@@ -14,6 +16,8 @@ pub mod withdraw;
 pub use activate_proposal::*;
 pub use cancel_proposal::*;
 pub use cast_vote::*;
+pub use close_proposal::*;
+pub use close_vote_record::*;
 pub use create_proposal::*;
 pub use create_voter::*;
 pub use deposit::*;

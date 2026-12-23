@@ -1330,4 +1330,86 @@ describe("token-gated-voting", () => {
     });
   });
 
+
+  // ---- plan section 10 (#28): close_proposal and close_vote_record ----
+  describe("close instructions", () => {
+    const closeProposal = (realm: anchor.web3.PublicKey, id: number, proposer: User, signer: User = proposer) =>
+      program.methods
+        .closeProposal()
+        .accountsPartial({ proposer: signer.user.publicKey, proposal: proposalPda(realm, id) })
+        .signers([signer.user])
+        .rpc();
+
+    const closeVoteRecord = (realm: anchor.web3.PublicKey, id: number, owner: User, signer: User = owner) => {
+      const proposal = proposalPda(realm, id);
+      return program.methods
+        .closeVoteRecord()
+        .accountsPartial({
+          owner: signer.user.publicKey,
+          voteRecord: voteRecordPda(proposal, owner.user.publicKey),
+          proposal,
+        })
+        .signers([signer.user])
+        .rpc();
+    };
+
+    it("#28 rejects closing a Draft and an Active proposal (ProposalNotTerminal)", async () => {
+      const realm = await newRealm("k1");
+      const a = await newMember(realm, 2_000);
+      await createProposal(realm, a, 0);
+      await expectErrorCode(closeProposal(realm, 0, a), "ProposalNotTerminal");
+      await activateProposal(realm, a, 0);
+      await expectErrorCode(closeProposal(realm, 0, a), "ProposalNotTerminal");
+    });
+
+    it("closes a cancelled proposal, returns the rent, and a second close fails", async () => {
+      const realm = await newRealm("k2");
+      const a = await newMember(realm, 2_000);
+      await createProposal(realm, a, 0);
+      await cancelProposal(realm, 0, a, a.user);
+      const before = await provider.connection.getBalance(a.user.publicKey, "confirmed");
+      await closeProposal(realm, 0, a);
+      const after = await provider.connection.getBalance(a.user.publicKey, "confirmed");
+      expect(after).to.be.greaterThan(before);
+      expect(await program.account.proposal.fetchNullable(proposalPda(realm, 0))).to.equal(null);
+      await expectErrorCode(closeProposal(realm, 0, a), "AccountNotInitialized");
+    });
+
+    it("rejects a stranger closing a proposal (Unauthorized)", async () => {
+      const realm = await newRealm("k3");
+      const a = await newMember(realm, 2_000);
+      await createProposal(realm, a, 0);
+      await cancelProposal(realm, 0, a, a.user);
+      const stranger = await newUser(0);
+      await expectErrorCode(closeProposal(realm, 0, a, stranger), "Unauthorized");
+    });
+
+    it("closes vote records only once the proposal is terminal, also after the proposal itself was closed", async () => {
+      const realm = await shortRealm("k4");
+      const a = await newMember(realm, 6_000);
+      const b = await newMember(realm, 2_000);
+      await newMember(realm, 2_000);
+      await openAndVote(realm, a, 0, [[a, "yes"], [b, "no"]]);
+
+      // Still Active (not finalized yet): the record cannot be closed, and a stranger cannot try.
+      await expectErrorCode(closeVoteRecord(realm, 0, b), "ProposalNotTerminal");
+      const stranger = await newUser(0);
+      await expectErrorCode(closeVoteRecord(realm, 0, b, stranger), "Unauthorized");
+
+      await waitForEnd(realm, 0);
+      await finalizeProposal(realm, 0, a, a.user);
+
+      // Proposal exists and is terminal: b closes its record.
+      await closeVoteRecord(realm, 0, b);
+      const bRecord = voteRecordPda(proposalPda(realm, 0), b.user.publicKey);
+      expect(await program.account.voteRecord.fetchNullable(bRecord)).to.equal(null);
+
+      // Proposal closed first: a can still close its own record afterwards.
+      await closeProposal(realm, 0, a);
+      await closeVoteRecord(realm, 0, a);
+      const aRecord = voteRecordPda(proposalPda(realm, 0), a.user.publicKey);
+      expect(await program.account.voteRecord.fetchNullable(aRecord)).to.equal(null);
+    });
+  });
+
 });

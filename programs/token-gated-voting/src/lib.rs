@@ -81,4 +81,12 @@ pub mod token_gated_voting {
     pub fn revoke_membership(ctx: Context<RevokeMembership>) -> Result<()> {
         crate::instructions::revoke_membership::handle_revoke_membership(ctx)
     }
+
+    pub fn close_vote_record(ctx: Context<CloseVoteRecord>) -> Result<()> {
+        crate::instructions::close_vote_record::handle_close_vote_record(ctx)
+    }
+
+    pub fn close_proposal(ctx: Context<CloseProposal>) -> Result<()> {
+        crate::instructions::close_proposal::handle_close_proposal(ctx)
+    }
 }
