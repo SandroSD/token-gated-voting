@@ -12,3 +12,5 @@
 - 2026-12-23: Test helpers send transactions through `provider.sendAndConfirm`; users get SOL by transfer. Reason: spl-token helpers and airdrops produced "Blockhash not found" on the local validator.
 - 2026-12-23: `voter.active_proposals` counts the voter's own non-terminal proposals (Draft or Active) and blocks withdrawals. Reason: a proposer cannot create a proposal and then pull the weight out.
 
+- 2026-12-23: `finalize_proposal` is permissionless and `cancel_proposal` is allowed to the proposer (no votes yet) or the realm authority (until the voting window ends); both free the proposer's `active_proposals` slot. Quorum and pass checks live in `utils/tally.rs` and are unit-tested.
+- 2026-12-23: Tests that need a vote inside a short voting window activate the proposal and cast the votes in one transaction. Reason: on the local validator the on-chain clock moved past 2 to 8 s windows before a separate vote arrived (cause not verified), so separate transactions are not reliable.
