@@ -2,16 +2,16 @@
 
 Goal: App 1, token-gated voting dApp (Anchor 1.1.2 pinned, devnet).
 
-Done (all pushed, `anchor test` green: 56 mocha tests)
+Done (all pushed; `cargo test` 48 and `anchor test` 73 green)
 - Repo, AI structure (audited), Anchor workspace, versions pinned. Plan APPROVED (`docs/plan.md` v1.0, section 0).
 - Skeleton: `utils/{math,validation,tally}.rs`, `state/*` (sizes tested = plan), `error.rs` (VoteError), `events.rs`.
-- Instructions: `initialize_realm`, `create_voter`, `deposit`, `withdraw`, `create_proposal`, `activate_proposal`, `cast_vote` (Linear and Quadratic), `finalize_proposal` (permissionless), `cancel_proposal`.
-- Tests: Rust unit tests + 56 mocha tests (plan #1 to #14, #17 to #21, #26 done).
+- Instructions (all 14 planned + `enable_membership_gate`): `initialize_realm` (rejects unsafe Token-2022 extensions on the governance mint), `create_voter` and `cast_vote` (badge gate), `deposit`, `withdraw`, `create_proposal`, `activate_proposal`, `finalize_proposal` (permissionless), `cancel_proposal`, `enable_membership_gate`, `issue_membership`, `revoke_membership`, `close_vote_record`, `close_proposal`. Votes are Linear or Quadratic.
+- Tests: 48 Rust unit tests + 73 mocha tests (plan #1 to #15, #17 to #21, #26, #28, #30, #31 done).
 
-Next (build order, plan mode, failing tests first)
-1. Token-2022 soulbound badge: issue/revoke, `create_voter` gate, mint extension check on `initialize_realm`.
-2. Close instructions (`close_vote_record`, `close_proposal`); optional extras (`change_vote`, `set_delegate`, `update_realm_config`).
-3. Devnet deploy + smoke script (real voting windows of a few minutes), frontend (5 screens + admin panel), README + design note.
+Next (build order)
+1. Devnet deploy + smoke script `scripts/smoke-devnet.ts` (real voting window of about a minute).
+2. Optional extras: `change_vote`, `set_delegate`, `update_realm_config` (cut first if time is short).
+3. Frontend (5 screens + admin panel to issue / revoke badges), README + design note.
 
 Open notes
 - `create_voter` gate and the Token-2022 extension check are deferred to the badge step.
