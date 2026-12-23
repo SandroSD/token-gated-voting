@@ -85,6 +85,36 @@ pub fn check_can_vote(
     Ok(())
 }
 
+/// Plan section 6 and instruction #10. Cancel is allowed from Draft or Active only.
+/// - Draft: the proposer or the realm authority, any time.
+/// - Active: the realm authority until `ends_at` (after that the proposal must be finalized);
+///   the proposer only while nobody has voted.
+/// If the signer is both proposer and authority, the authority rules apply.
+pub fn check_cancel(
+    state: ProposalState,
+    is_proposer: bool,
+    is_authority: bool,
+    vote_count: u32,
+    now: i64,
+    voting_ends_at: i64,
+) -> Result<(), VoteError> {
+    if state != ProposalState::Draft && state != ProposalState::Active {
+        return Err(VoteError::InvalidState);
+    }
+    if !is_proposer && !is_authority {
+        return Err(VoteError::Unauthorized);
+    }
+    if state == ProposalState::Active {
+        if now >= voting_ends_at {
+            return Err(VoteError::VotingEnded);
+        }
+        if !is_authority && vote_count > 0 {
+            return Err(VoteError::HasVotes);
+        }
+    }
+    Ok(())
+}
+
 /// Plan section 8, instruction #4. Pure so the lock rules are unit-testable before any
 /// proposal exists. Order matters: ZeroAmount, then InsufficientDeposit, then TokensLocked.
 pub fn check_withdraw(
@@ -238,7 +268,12 @@ mod tests {
     const START: i64 = 1_000;
     const END: i64 = 2_000;
 
-    fn vote(state: ProposalState, now: i64, last_deposit: i64, deposited: u64) -> Result<(), VoteError> {
+    fn vote(
+        state: ProposalState,
+        now: i64,
+        last_deposit: i64,
+        deposited: u64,
+    ) -> Result<(), VoteError> {
         check_can_vote(state, now, START, END, last_deposit, deposited)
     }
 
@@ -256,7 +291,10 @@ mod tests {
             ProposalState::Defeated,
             ProposalState::Cancelled,
         ] {
-            assert!(matches!(vote(state, 1_500, 0, 10), Err(VoteError::InvalidState)));
+            assert!(matches!(
+                vote(state, 1_500, 0, 10),
+                Err(VoteError::InvalidState)
+            ));
         }
     }
 
@@ -292,5 +330,55 @@ mod tests {
             vote(ProposalState::Active, 1_500, 0, 0),
             Err(VoteError::NoWeight)
         ));
+    }
+
+    // ---- check_cancel ----
+    #[test]
+    fn cancel_draft_by_proposer_or_authority() {
+        use ProposalState::Draft;
+        assert!(check_cancel(Draft, true, false, 0, 10, 0).is_ok());
+        assert!(check_cancel(Draft, false, true, 0, 10, 0).is_ok());
+        assert!(matches!(
+            check_cancel(Draft, false, false, 0, 10, 0),
+            Err(VoteError::Unauthorized)
+        ));
+    }
+
+    #[test]
+    fn cancel_active_rules() {
+        use ProposalState::Active;
+        // Proposer: only while nobody voted.
+        assert!(check_cancel(Active, true, false, 0, 1_500, END).is_ok());
+        assert!(matches!(
+            check_cancel(Active, true, false, 1, 1_500, END),
+            Err(VoteError::HasVotes)
+        ));
+        // Authority: even with votes, but only before the end.
+        assert!(check_cancel(Active, false, true, 5, 1_500, END).is_ok());
+        assert!(matches!(
+            check_cancel(Active, false, true, 5, END, END),
+            Err(VoteError::VotingEnded)
+        ));
+        // Both roles: authority rules apply.
+        assert!(check_cancel(Active, true, true, 5, 1_500, END).is_ok());
+        // A stranger.
+        assert!(matches!(
+            check_cancel(Active, false, false, 0, 1_500, END),
+            Err(VoteError::Unauthorized)
+        ));
+    }
+
+    #[test]
+    fn terminal_proposals_cannot_be_cancelled() {
+        for state in [
+            ProposalState::Succeeded,
+            ProposalState::Defeated,
+            ProposalState::Cancelled,
+        ] {
+            assert!(matches!(
+                check_cancel(state, true, true, 0, 10, END),
+                Err(VoteError::InvalidState)
+            ));
+        }
     }
 }

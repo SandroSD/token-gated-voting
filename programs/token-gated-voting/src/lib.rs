@@ -61,4 +61,12 @@ pub mod token_gated_voting {
     pub fn cast_vote(ctx: Context<CastVote>, choice: VoteChoice) -> Result<()> {
         crate::instructions::cast_vote::handle_cast_vote(ctx, choice)
     }
+
+    pub fn finalize_proposal(ctx: Context<FinalizeProposal>) -> Result<()> {
+        crate::instructions::finalize_proposal::handle_finalize_proposal(ctx)
+    }
+
+    pub fn cancel_proposal(ctx: Context<CancelProposal>) -> Result<()> {
+        crate::instructions::cancel_proposal::handle_cancel_proposal(ctx)
+    }
 }

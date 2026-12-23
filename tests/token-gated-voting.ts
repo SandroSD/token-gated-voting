@@ -288,6 +288,52 @@ describe("token-gated-voting", () => {
       .rpc();
   };
 
+  const castVoteIx = (
+    realm: anchor.web3.PublicKey,
+    id: number,
+    signer: User,
+    choice: "yes" | "no" | "abstain",
+    owner: User = signer
+  ) => {
+    const proposal = proposalPda(realm, id);
+    return program.methods
+      .castVote({ [choice]: {} } as any)
+      .accountsPartial({
+        signer: signer.user.publicKey,
+        realm,
+        voter: voterPda(realm, owner.user.publicKey),
+        proposal,
+        voteRecord: voteRecordPda(proposal, owner.user.publicKey),
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction();
+  };
+
+  // Creates proposal `id`, then activates it and casts every vote in ONE transaction. All the
+  // instructions run in the same slot, so the voting window cannot close in between, whatever the
+  // speed of the validator clock. The window is short (2s) so that finalizing is quick afterwards.
+  const openAndVote = async (
+    realm: anchor.web3.PublicKey,
+    proposer: User,
+    id: number,
+    votes: [User, "yes" | "no" | "abstain"][],
+    secs = 2
+  ) => {
+    await createProposal(realm, proposer, id, { secs });
+    const activate = await program.methods
+      .activateProposal()
+      .accountsPartial({ proposer: proposer.user.publicKey, realm, proposal: proposalPda(realm, id) })
+      .instruction();
+    const voteIxs = await Promise.all(votes.map(([u, c]) => castVoteIx(realm, id, u, c)));
+    const keys = [proposer, ...votes.map(([u]) => u)].map((u) => u.user);
+    const signers = keys.filter((k, i) => keys.findIndex((x) => x.publicKey.equals(k.publicKey)) === i);
+    return provider.sendAndConfirm(
+      new anchor.web3.Transaction().add(activate, ...voteIxs),
+      signers,
+      confirmed
+    );
+  };
+
   // Creates and activates proposal `id` in one go.
   const openProposal = async (
     realm: anchor.web3.PublicKey,
@@ -298,6 +344,71 @@ describe("token-gated-voting", () => {
     await createProposal(realm, proposer, id, o);
     await activateProposal(realm, proposer, id);
   };
+
+  const finalizeProposal = (
+    realm: anchor.web3.PublicKey,
+    id: number,
+    proposer: User,
+    caller: anchor.web3.Keypair
+  ) =>
+    program.methods
+      .finalizeProposal()
+      .accountsPartial({
+        caller: caller.publicKey,
+        realm,
+        proposal: proposalPda(realm, id),
+        proposerVoter: voterPda(realm, proposer.user.publicKey),
+      })
+      .signers([caller])
+      .rpc();
+
+  const cancelProposal = (
+    realm: anchor.web3.PublicKey,
+    id: number,
+    proposer: User,
+    signer: anchor.web3.Keypair
+  ) =>
+    program.methods
+      .cancelProposal()
+      .accountsPartial({
+        signer: signer.publicKey,
+        realm,
+        proposal: proposalPda(realm, id),
+        proposerVoter: voterPda(realm, proposer.user.publicKey),
+      })
+      .signers([signer])
+      .rpc();
+
+  // Realm with a 40% quorum and 1s minimum voting time, for the finalize scenarios.
+  const shortRealm = (prefix: string) =>
+    newRealmWith(prefix, { minVotingSecs: new BN(1), quorumBps: 4_000, passThresholdBps: 5_000 });
+
+  // Waits until the ON-CHAIN clock passes the end of a proposal's voting window. In the runs seen so
+  // far the local validator's clock did not follow wall time, so a fixed sleep is not reliable.
+  const waitForEnd = async (realm: anchor.web3.PublicKey, id: number) => {
+    const p = await program.account.proposal.fetch(proposalPda(realm, id));
+    const target = p.votingEndsAt.toNumber();
+    const wallStart = Date.now();
+    let chainStart: number | null = null;
+    for (let i = 0; i < 400; i++) {
+      const slot = await provider.connection.getSlot("confirmed");
+      const t = await provider.connection.getBlockTime(slot);
+      if (t !== null) {
+        if (chainStart === null) chainStart = t;
+        if (t >= target) {
+          console.log(
+            `      [clock] chain advanced ${t - chainStart}s in ${Date.now() - wallStart}ms of wall time`
+          );
+          return;
+        }
+      }
+      await sleep(250);
+    }
+    throw new Error("the on-chain clock never reached the end of the voting window");
+  };
+
+  const stateOf = async (realm: anchor.web3.PublicKey, id: number) =>
+    (await program.account.proposal.fetch(proposalPda(realm, id))).state;
 
   before(async () => {
     // Test #1 setup: a plain SPL mint with 9 decimals, mint authority = test wallet.
@@ -740,6 +851,155 @@ describe("token-gated-voting", () => {
       const record = await program.account.voteRecord.fetch(voteRecordPda(proposalPda(realm, 0), whale.user.publicKey));
       expect(record.rawAmount.toNumber()).to.equal(10_000);
       expect(record.weight.toNumber()).to.equal(100);
+    });
+  });
+
+  // ---- plan section 10: finalize_proposal (tests #17 to #21) ----
+  describe("finalize_proposal", () => {
+    it("#17 rejects finalizing before the end (VotingNotEnded)", async () => {
+      const realm = await shortRealm("f17");
+      const a = await newMember(realm, 2_000);
+      await openProposal(realm, a, 0, { secs: 60 });
+      await expectErrorCode(finalizeProposal(realm, 0, a, a.user), "VotingNotEnded");
+    });
+
+    it("#18 lets a random wallet finalize after the end, and frees the proposer", async () => {
+      const realm = await shortRealm("f18");
+      const a = await newMember(realm, 6_000);
+      const b = await newMember(realm, 2_000);
+      const random = await newUser(0);
+      await openAndVote(realm, a, 0, [[a, "yes"], [b, "no"]]);
+      await waitForEnd(realm, 0);
+      await finalizeProposal(realm, 0, a, random.user);
+
+      expect(await stateOf(realm, 0)).to.deep.equal({ succeeded: {} });
+      const voter = await program.account.voter.fetch(voterPda(realm, a.user.publicKey));
+      expect(voter.activeProposals).to.equal(0);
+      // The vote lock expired with the voting window, so the tokens can leave again.
+      await withdraw(realm, a, 6_000);
+    });
+
+    it("#19 rejects finalizing twice and voting after the result (InvalidState)", async () => {
+      const realm = await shortRealm("f19");
+      const a = await newMember(realm, 6_000);
+      await openAndVote(realm, a, 0, [[a, "yes"]]);
+      await waitForEnd(realm, 0);
+      await finalizeProposal(realm, 0, a, a.user);
+      await expectErrorCode(finalizeProposal(realm, 0, a, a.user), "InvalidState");
+      const late = await newMember(realm, 1_000);
+      await expectErrorCode(castVote(realm, 0, late, "yes"), "InvalidState");
+    });
+
+    it("#20 quorum not met is Defeated even with only yes votes", async () => {
+      const realm = await shortRealm("f20q");
+      const a = await newMember(realm, 2_000); // 20% of 10_000, quorum is 40%
+      await newMember(realm, 8_000);
+      await openAndVote(realm, a, 0, [[a, "yes"]]);
+      await waitForEnd(realm, 0);
+      await finalizeProposal(realm, 0, a, a.user);
+      expect(await stateOf(realm, 0)).to.deep.equal({ defeated: {} });
+    });
+
+    it("#20 quorum met with a majority is Succeeded", async () => {
+      const realm = await shortRealm("f20s");
+      const a = await newMember(realm, 6_000);
+      const b = await newMember(realm, 2_000);
+      await newMember(realm, 2_000);
+      await openAndVote(realm, a, 0, [[a, "yes"], [b, "no"]]);
+      await waitForEnd(realm, 0);
+      await finalizeProposal(realm, 0, a, a.user);
+      expect(await stateOf(realm, 0)).to.deep.equal({ succeeded: {} });
+    });
+
+    it("#20 a tie is Defeated", async () => {
+      const realm = await shortRealm("f20t");
+      const a = await newMember(realm, 3_000);
+      const b = await newMember(realm, 3_000);
+      await newMember(realm, 4_000);
+      await openAndVote(realm, a, 0, [[a, "yes"], [b, "no"]]);
+      await waitForEnd(realm, 0);
+      await finalizeProposal(realm, 0, a, a.user);
+      expect(await stateOf(realm, 0)).to.deep.equal({ defeated: {} });
+    });
+
+    it("#21 abstain counts toward quorum but not toward the ratio", async () => {
+      const realm = await shortRealm("f21");
+      const a = await newMember(realm, 1_000);
+      const b = await newMember(realm, 5_000);
+      await newMember(realm, 4_000);
+      await openAndVote(realm, a, 0, [[a, "yes"], [b, "abstain"]]);
+      await waitForEnd(realm, 0);
+      await finalizeProposal(realm, 0, a, a.user);
+
+      const p = await program.account.proposal.fetch(proposalPda(realm, 0));
+      expect(p.state).to.deep.equal({ succeeded: {} }); // 60% took part, yes beat no 1_000 to 0
+      expect(p.abstainWeight.toNumber()).to.equal(5_000);
+      expect(p.participatingRaw.toNumber()).to.equal(6_000);
+    });
+  });
+
+  // ---- plan section 10: cancel_proposal (test #26) ----
+  describe("cancel_proposal", () => {
+    it("lets the proposer cancel a Draft and frees the slot", async () => {
+      const realm = await newRealm("c1");
+      const a = await newMember(realm, 2_000);
+      await createProposal(realm, a, 0);
+      await cancelProposal(realm, 0, a, a.user);
+      expect(await stateOf(realm, 0)).to.deep.equal({ cancelled: {} });
+      const voter = await program.account.voter.fetch(voterPda(realm, a.user.publicKey));
+      expect(voter.activeProposals).to.equal(0);
+      await withdraw(realm, a, 100); // nothing locks the tokens any more
+    });
+
+    it("lets the realm authority cancel a Draft", async () => {
+      const realm = await newRealm("c2");
+      const a = await newMember(realm, 2_000);
+      await createProposal(realm, a, 0);
+      await cancelProposal(realm, 0, a, authority);
+      expect(await stateOf(realm, 0)).to.deep.equal({ cancelled: {} });
+    });
+
+    it("#26 rejects a stranger (Unauthorized)", async () => {
+      const realm = await newRealm("c3");
+      const a = await newMember(realm, 2_000);
+      const stranger = await newUser(0);
+      await createProposal(realm, a, 0);
+      await expectErrorCode(cancelProposal(realm, 0, a, stranger.user), "Unauthorized");
+    });
+
+    it("lets the proposer cancel an Active proposal with no votes", async () => {
+      const realm = await newRealm("c4");
+      const a = await newMember(realm, 2_000);
+      await openProposal(realm, a, 0);
+      await cancelProposal(realm, 0, a, a.user);
+      expect(await stateOf(realm, 0)).to.deep.equal({ cancelled: {} });
+    });
+
+    it("blocks the proposer once there are votes (HasVotes) but not the authority", async () => {
+      const realm = await newRealm("c5");
+      const a = await newMember(realm, 2_000);
+      await openProposal(realm, a, 0);
+      await castVote(realm, 0, a, "yes");
+      await expectErrorCode(cancelProposal(realm, 0, a, a.user), "HasVotes");
+      await cancelProposal(realm, 0, a, authority);
+      expect(await stateOf(realm, 0)).to.deep.equal({ cancelled: {} });
+    });
+
+    it("rejects cancelling twice and voting on a cancelled proposal (InvalidState)", async () => {
+      const realm = await newRealm("c6");
+      const a = await newMember(realm, 2_000);
+      await openProposal(realm, a, 0);
+      await cancelProposal(realm, 0, a, a.user);
+      await expectErrorCode(cancelProposal(realm, 0, a, a.user), "InvalidState");
+      await expectErrorCode(castVote(realm, 0, a, "yes"), "InvalidState");
+    });
+
+    it("rejects the authority cancelling after the voting window (VotingEnded)", async () => {
+      const realm = await shortRealm("c7");
+      const a = await newMember(realm, 2_000);
+      await openProposal(realm, a, 0, { secs: 2 });
+      await waitForEnd(realm, 0);
+      await expectErrorCode(cancelProposal(realm, 0, a, authority), "VotingEnded");
     });
   });
 });
