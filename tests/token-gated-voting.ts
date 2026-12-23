@@ -1,10 +1,13 @@
 import * as anchor from "@anchor-lang/core";
 import { Program } from "@anchor-lang/core";
 import {
+  createAssociatedTokenAccountIdempotentInstruction,
   createAssociatedTokenAccountInstruction,
   createInitializeMint2Instruction,
+  createInitializeNonTransferableMintInstruction,
   createInitializePermanentDelegateInstruction,
   createMintToInstruction,
+  createTransferCheckedInstruction,
   ExtensionType,
   getAccount,
   getAssociatedTokenAddressSync,
@@ -203,6 +206,16 @@ describe("token-gated-voting", () => {
   };
   type User = Awaited<ReturnType<typeof newUser>>;
 
+  // Gated realms: realm address -> badge mint. The helpers use it to pass the member's badge
+  // account to create_voter and cast_vote; realms that are not in the map pass `null`.
+  const gates = new Map<string, anchor.web3.PublicKey>();
+  const badgeAta = (badgeMint: anchor.web3.PublicKey, owner: anchor.web3.PublicKey) =>
+    getAssociatedTokenAddressSync(badgeMint, owner, false, TOKEN_2022_PROGRAM_ID);
+  const memberBadgeFor = (realm: anchor.web3.PublicKey, owner: anchor.web3.PublicKey) => {
+    const badgeMint = gates.get(realm.toBase58());
+    return badgeMint ? badgeAta(badgeMint, owner) : null;
+  };
+
   // Creates a fresh realm and returns its address.
   const newRealm = async (prefix: string) => {
     const args = validArgs(uniqueName(prefix));
@@ -217,6 +230,7 @@ describe("token-gated-voting", () => {
         owner: u.user.publicKey,
         realm,
         voter: voterPda(realm, u.user.publicKey),
+        memberBadge: memberBadgeFor(realm, u.user.publicKey),
         systemProgram: SystemProgram.programId,
       })
       .signers([u.user])
@@ -321,6 +335,7 @@ describe("token-gated-voting", () => {
         voter: voterPda(realm, owner.user.publicKey),
         proposal,
         voteRecord: voteRecordPda(proposal, owner.user.publicKey),
+        memberBadge: memberBadgeFor(realm, owner.user.publicKey),
         systemProgram: SystemProgram.programId,
       })
       .signers([signer.user])
@@ -343,6 +358,7 @@ describe("token-gated-voting", () => {
         voter: voterPda(realm, owner.user.publicKey),
         proposal,
         voteRecord: voteRecordPda(proposal, owner.user.publicKey),
+        memberBadge: memberBadgeFor(realm, owner.user.publicKey),
         systemProgram: SystemProgram.programId,
       })
       .instruction();
@@ -1060,4 +1076,258 @@ describe("token-gated-voting", () => {
       await expectErrorCode(cancelProposal(realm, 0, a, authority), "VotingEnded");
     });
   });
+
+  // ---- membership badge: enable_membership_gate, issue_membership, revoke_membership ----
+  describe("membership badge", () => {
+    // Badge mint: Token-2022, 0 decimals, NonTransferable, the realm is the permanent delegate.
+    const newBadgeMint = (realm: anchor.web3.PublicKey, mintAuthority = realm) =>
+      newMint2022(
+        [ExtensionType.NonTransferable, ExtensionType.PermanentDelegate],
+        (m) => [
+          createInitializeNonTransferableMintInstruction(m, TOKEN_2022_PROGRAM_ID),
+          createInitializePermanentDelegateInstruction(m, realm, TOKEN_2022_PROGRAM_ID),
+        ],
+        0,
+        mintAuthority
+      );
+
+    const enableGate = (
+      realm: anchor.web3.PublicKey,
+      badgeMint: anchor.web3.PublicKey,
+      signer: anchor.web3.Keypair = authority
+    ) =>
+      program.methods
+        .enableMembershipGate()
+        .accountsPartial({ authority: signer.publicKey, realm, membershipMint: badgeMint })
+        .signers(signer === authority ? [] : [signer])
+        .rpc();
+
+    const issue = async (
+      realm: anchor.web3.PublicKey,
+      badgeMint: anchor.web3.PublicKey,
+      member: anchor.web3.PublicKey,
+      signer: anchor.web3.Keypair = authority
+    ) => {
+      const ata = badgeAta(badgeMint, member);
+      await sendIxs([
+        createAssociatedTokenAccountIdempotentInstruction(
+          authority.publicKey,
+          ata,
+          member,
+          badgeMint,
+          TOKEN_2022_PROGRAM_ID
+        ),
+      ]);
+      return program.methods
+        .issueMembership()
+        .accountsPartial({
+          authority: signer.publicKey,
+          realm,
+          membershipMint: badgeMint,
+          member,
+          memberBadge: ata,
+          tokenProgram: TOKEN_2022_PROGRAM_ID,
+        })
+        .signers(signer === authority ? [] : [signer])
+        .rpc();
+    };
+
+    const revoke = (
+      realm: anchor.web3.PublicKey,
+      badgeMint: anchor.web3.PublicKey,
+      member: anchor.web3.PublicKey,
+      signer: anchor.web3.Keypair = authority
+    ) =>
+      program.methods
+        .revokeMembership()
+        .accountsPartial({
+          authority: signer.publicKey,
+          realm,
+          membershipMint: badgeMint,
+          member,
+          memberBadge: badgeAta(badgeMint, member),
+          tokenProgram: TOKEN_2022_PROGRAM_ID,
+        })
+        .signers(signer === authority ? [] : [signer])
+        .rpc();
+
+    const badgeAmount = async (badgeMint: anchor.web3.PublicKey, owner: anchor.web3.PublicKey) =>
+      (
+        await getAccount(
+          provider.connection,
+          badgeAta(badgeMint, owner),
+          "confirmed",
+          TOKEN_2022_PROGRAM_ID
+        )
+      ).amount;
+
+    // A realm whose gate is already enabled.
+    const newGatedRealm = async (prefix: string) => {
+      const realm = await newRealm(prefix);
+      const badgeMint = await newBadgeMint(realm);
+      await enableGate(realm, badgeMint);
+      gates.set(realm.toBase58(), badgeMint);
+      return { realm, badgeMint };
+    };
+
+    // A member who holds a badge, has a voter record and `deposited` tokens in the vault.
+    const newBadgedMember = async (
+      realm: anchor.web3.PublicKey,
+      badgeMint: anchor.web3.PublicKey,
+      deposited: number
+    ) => {
+      const u = await newUser(Math.max(deposited, 1) * 2);
+      await issue(realm, badgeMint, u.user.publicKey);
+      await createVoter(realm, u);
+      if (deposited > 0) await deposit(realm, u, deposited);
+      return u;
+    };
+
+    it("enables the gate with a valid badge mint", async () => {
+      const realm = await newRealm("g1");
+      const badgeMint = await newBadgeMint(realm);
+      await enableGate(realm, badgeMint);
+      const data = await program.account.realm.fetch(realm);
+      expect(data.membershipMint.toBase58()).to.equal(badgeMint.toBase58());
+    });
+
+    it("rejects a stranger enabling the gate (Unauthorized)", async () => {
+      const realm = await newRealm("g2");
+      const badgeMint = await newBadgeMint(realm);
+      const stranger = Keypair.generate();
+      await expectErrorCode(enableGate(realm, badgeMint, stranger), "Unauthorized");
+    });
+
+    it("rejects a classic SPL mint as the badge (WrongMint)", async () => {
+      const realm = await newRealm("g3");
+      await expectErrorCode(enableGate(realm, mint), "WrongMint");
+    });
+
+    it("rejects a Token-2022 mint that is not non-transferable (WrongMint)", async () => {
+      const realm = await newRealm("g4");
+      const open = await newMint2022([ExtensionType.PermanentDelegate], (m) => [
+        createInitializePermanentDelegateInstruction(m, realm, TOKEN_2022_PROGRAM_ID),
+      ], 0, realm);
+      await expectErrorCode(enableGate(realm, open), "WrongMint");
+    });
+
+    it("rejects a badge mint that the realm does not control (WrongMint)", async () => {
+      const realm = await newRealm("g5");
+      const foreign = await newBadgeMint(realm, authority.publicKey);
+      await expectErrorCode(enableGate(realm, foreign), "WrongMint");
+    });
+
+    it("rejects enabling the gate twice (InvalidState)", async () => {
+      const realm = await newRealm("g6");
+      await enableGate(realm, await newBadgeMint(realm));
+      await expectErrorCode(enableGate(realm, await newBadgeMint(realm)), "InvalidState");
+    });
+
+    it("issues one badge; a stranger cannot (Unauthorized); a second badge is rejected (InvalidState)", async () => {
+      const { realm, badgeMint } = await newGatedRealm("m1");
+      const member = Keypair.generate().publicKey;
+      const stranger = Keypair.generate();
+      await expectErrorCode(issue(realm, badgeMint, member, stranger), "Unauthorized");
+      await issue(realm, badgeMint, member);
+      expect(Number(await badgeAmount(badgeMint, member))).to.equal(1);
+      await expectErrorCode(issue(realm, badgeMint, member), "InvalidState");
+    });
+
+    it("revokes a badge; a second revoke (NotAMember) and a stranger (Unauthorized) are rejected", async () => {
+      const { realm, badgeMint } = await newGatedRealm("m2");
+      const member = Keypair.generate().publicKey;
+      await issue(realm, badgeMint, member);
+      await expectErrorCode(revoke(realm, badgeMint, member, Keypair.generate()), "Unauthorized");
+      await revoke(realm, badgeMint, member);
+      expect(Number(await badgeAmount(badgeMint, member))).to.equal(0);
+      await expectErrorCode(revoke(realm, badgeMint, member), "NotAMember");
+    });
+
+    it("#31 a badge cannot be transferred", async () => {
+      const { realm, badgeMint } = await newGatedRealm("m3");
+      const holder = await newUser(0);
+      await issue(realm, badgeMint, holder.user.publicKey);
+      const other = Keypair.generate().publicKey;
+      const otherAta = badgeAta(badgeMint, other);
+      await sendIxs([
+        createAssociatedTokenAccountIdempotentInstruction(
+          authority.publicKey,
+          otherAta,
+          other,
+          badgeMint,
+          TOKEN_2022_PROGRAM_ID
+        ),
+      ]);
+      // The exact error is UNVERIFIED (the token program rejects it); only the rejection is asserted.
+      await expectRejected(
+        provider.sendAndConfirm(
+          new anchor.web3.Transaction().add(
+            createTransferCheckedInstruction(
+              badgeAta(badgeMint, holder.user.publicKey),
+              badgeMint,
+              otherAta,
+              holder.user.publicKey,
+              1,
+              0,
+              [],
+              TOKEN_2022_PROGRAM_ID
+            )
+          ),
+          [holder.user],
+          confirmed
+        )
+      );
+    });
+
+    it("#3 create_voter without a badge is rejected (NotAMember); with a badge it works", async () => {
+      const { realm, badgeMint } = await newGatedRealm("v1");
+      const u = await newUser(0);
+      // No badge account at all.
+      await expectErrorCode(
+        program.methods
+          .createVoter()
+          .accountsPartial({
+            owner: u.user.publicKey,
+            realm,
+            voter: voterPda(realm, u.user.publicKey),
+            memberBadge: null,
+            systemProgram: SystemProgram.programId,
+          })
+          .signers([u.user])
+          .rpc(),
+        "NotAMember"
+      );
+      // A badge account that holds nothing.
+      await sendIxs([
+        createAssociatedTokenAccountIdempotentInstruction(
+          authority.publicKey,
+          badgeAta(badgeMint, u.user.publicKey),
+          u.user.publicKey,
+          badgeMint,
+          TOKEN_2022_PROGRAM_ID
+        ),
+      ]);
+      await expectErrorCode(createVoter(realm, u), "NotAMember");
+      // Once the badge is issued, the helper (which passes the badge account) succeeds.
+      await issue(realm, badgeMint, u.user.publicKey);
+      await createVoter(realm, u);
+      const voter = await program.account.voter.fetch(voterPda(realm, u.user.publicKey));
+      expect(voter.owner.toBase58()).to.equal(u.user.publicKey.toBase58());
+    });
+
+    it("#30 a revoked member cannot vote but can still withdraw", async () => {
+      const { realm, badgeMint } = await newGatedRealm("v2");
+      const proposer = await newBadgedMember(realm, badgeMint, 5_000);
+      const other = await newBadgedMember(realm, badgeMint, 3_000);
+      await openProposal(realm, proposer, 0, { secs: 3_600 });
+      await castVote(realm, 0, proposer, "yes"); // a member with a badge can vote
+
+      await revoke(realm, badgeMint, other.user.publicKey);
+      await expectErrorCode(castVote(realm, 0, other, "yes"), "NotAMember");
+      await withdraw(realm, other, 3_000); // the deposit is never trapped
+      const voter = await program.account.voter.fetch(voterPda(realm, other.user.publicKey));
+      expect(voter.deposited.toNumber()).to.equal(0);
+    });
+  });
+
 });

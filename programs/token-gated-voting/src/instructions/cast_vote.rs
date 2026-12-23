@@ -1,11 +1,16 @@
 use anchor_lang::prelude::*;
+use anchor_spl::token_interface::TokenAccount;
 
 use crate::{
     constants::*,
     error::VoteError,
     events::VoteCast,
     state::{Proposal, Realm, VoteChoice, VoteRecord, Voter},
-    utils::{math::vote_weight, validation::check_can_vote},
+    utils::{
+        math::vote_weight,
+        membership::{check_membership, BadgeView},
+        validation::check_can_vote,
+    },
 };
 
 #[derive(Accounts)]
@@ -39,6 +44,9 @@ pub struct CastVote<'info> {
     )]
     pub vote_record: Account<'info, VoteRecord>,
 
+    /// Badge account of the voter's owner. Needed only when the realm has a membership gate.
+    pub member_badge: Option<InterfaceAccount<'info, TokenAccount>>,
+
     pub system_program: Program<'info, System>,
 }
 
@@ -51,6 +59,14 @@ pub fn handle_cast_vote(ctx: Context<CastVote>, choice: VoteChoice) -> Result<()
         signer == voter.owner || voter.delegate == Some(signer),
         VoteError::Unauthorized
     );
+
+    // A revoked member keeps the right to withdraw, but no longer votes.
+    let badge = ctx.accounts.member_badge.as_ref().map(|b| BadgeView {
+        mint: b.mint,
+        owner: b.owner,
+        amount: b.amount,
+    });
+    check_membership(ctx.accounts.realm.membership_mint, voter.owner, badge)?;
 
     let now = Clock::get()?.unix_timestamp;
     check_can_vote(

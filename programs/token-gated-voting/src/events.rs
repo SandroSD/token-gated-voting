@@ -122,3 +122,9 @@ pub struct MemberRevoked {
     pub realm: Pubkey,
     pub member: Pubkey,
 }
+
+#[event]
+pub struct MembershipGateEnabled {
+    pub realm: Pubkey,
+    pub membership_mint: Pubkey,
+}

@@ -69,4 +69,16 @@ pub mod token_gated_voting {
     pub fn cancel_proposal(ctx: Context<CancelProposal>) -> Result<()> {
         crate::instructions::cancel_proposal::handle_cancel_proposal(ctx)
     }
+
+    pub fn enable_membership_gate(ctx: Context<EnableMembershipGate>) -> Result<()> {
+        crate::instructions::enable_membership_gate::handle_enable_membership_gate(ctx)
+    }
+
+    pub fn issue_membership(ctx: Context<IssueMembership>) -> Result<()> {
+        crate::instructions::issue_membership::handle_issue_membership(ctx)
+    }
+
+    pub fn revoke_membership(ctx: Context<RevokeMembership>) -> Result<()> {
+        crate::instructions::revoke_membership::handle_revoke_membership(ctx)
+    }
 }

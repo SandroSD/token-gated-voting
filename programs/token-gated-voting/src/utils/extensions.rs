@@ -1,7 +1,13 @@
 use anchor_lang::prelude::*;
-use anchor_spl::token_2022::spl_token_2022::{
-    extension::{BaseStateWithExtensions, ExtensionType, StateWithExtensions},
-    state::Mint as MintState,
+use anchor_spl::{
+    token_2022::spl_token_2022::{
+        extension::{
+            permanent_delegate::PermanentDelegate, BaseStateWithExtensions, ExtensionType,
+            StateWithExtensions,
+        },
+        state::Mint as MintState,
+    },
+    token_interface::get_mint_extension_data,
 };
 
 use crate::error::VoteError;
@@ -41,6 +47,12 @@ pub fn read_extension_types(mint: &AccountInfo) -> Result<Vec<ExtensionType>> {
     let data = mint.try_borrow_data()?;
     let state = StateWithExtensions::<MintState>::unpack(&data)?;
     Ok(state.get_extension_types()?)
+}
+
+/// The permanent delegate of a mint, if the extension is present and set.
+pub fn read_permanent_delegate(mint: &AccountInfo) -> Result<Option<Pubkey>> {
+    let extension = get_mint_extension_data::<PermanentDelegate>(mint)?;
+    Ok(Option::<Pubkey>::from(extension.delegate))
 }
 
 #[cfg(test)]
