@@ -1,0 +1,2132 @@
+{
+  "address": "9gihpHLJdJciDwZ8hS9Mp8RFih6Ks3GSJdKeNoszT3Hs",
+  "metadata": {
+    "name": "token_gated_voting",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Created with Anchor"
+  },
+  "instructions": [
+    {
+      "name": "activate_proposal",
+      "discriminator": [
+        90,
+        186,
+        203,
+        234,
+        70,
+        185,
+        191,
+        21
+      ],
+      "accounts": [
+        {
+          "name": "proposer",
+          "signer": true
+        },
+        {
+          "name": "realm",
+          "relations": [
+            "proposal"
+          ]
+        },
+        {
+          "name": "proposal",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "cancel_proposal",
+      "discriminator": [
+        106,
+        74,
+        128,
+        146,
+        19,
+        65,
+        39,
+        23
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "docs": [
+            "The proposer or the realm authority."
+          ],
+          "signer": true
+        },
+        {
+          "name": "realm",
+          "relations": [
+            "proposal",
+            "proposer_voter"
+          ]
+        },
+        {
+          "name": "proposal",
+          "writable": true
+        },
+        {
+          "name": "proposer_voter",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  111,
+                  116,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "realm"
+              },
+              {
+                "kind": "account",
+                "path": "proposal.proposer",
+                "account": "Proposal"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "cast_vote",
+      "discriminator": [
+        20,
+        212,
+        15,
+        189,
+        69,
+        180,
+        69,
+        151
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "docs": [
+            "The voter's owner or their delegate. Pays rent for the vote record."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "realm",
+          "relations": [
+            "voter",
+            "proposal"
+          ]
+        },
+        {
+          "name": "voter",
+          "docs": [
+            "The seeds use the owner stored in the record, so a delegate can sign for it."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  111,
+                  116,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "realm"
+              },
+              {
+                "kind": "account",
+                "path": "voter.owner",
+                "account": "Voter"
+              }
+            ]
+          }
+        },
+        {
+          "name": "proposal",
+          "writable": true
+        },
+        {
+          "name": "vote_record",
+          "docs": [
+            "One record per (proposal, owner). A second `init` fails: that is the duplicate-vote guard,",
+            "and it also stops an owner and their delegate from voting twice."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  111,
+                  116,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "proposal"
+              },
+              {
+                "kind": "account",
+                "path": "voter.owner",
+                "account": "Voter"
+              }
+            ]
+          }
+        },
+        {
+          "name": "member_badge",
+          "docs": [
+            "Badge account of the voter's owner. Needed only when the realm has a membership gate."
+          ],
+          "optional": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "choice",
+          "type": {
+            "defined": {
+              "name": "VoteChoice"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "close_proposal",
+      "discriminator": [
+        213,
+        178,
+        139,
+        19,
+        50,
+        191,
+        82,
+        245
+      ],
+      "accounts": [
+        {
+          "name": "proposer",
+          "docs": [
+            "Receives the rent. Must be the proposer."
+          ],
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "proposal"
+          ]
+        },
+        {
+          "name": "proposal",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "close_vote_record",
+      "discriminator": [
+        41,
+        137,
+        198,
+        76,
+        80,
+        223,
+        157,
+        10
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "docs": [
+            "Receives the rent. Must be the voter the record belongs to."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vote_record",
+          "writable": true
+        },
+        {
+          "name": "proposal"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "create_proposal",
+      "discriminator": [
+        132,
+        116,
+        68,
+        174,
+        216,
+        160,
+        198,
+        22
+      ],
+      "accounts": [
+        {
+          "name": "proposer",
+          "docs": [
+            "Pays rent for the proposal and becomes its proposer."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "realm",
+          "writable": true
+        },
+        {
+          "name": "voter",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  111,
+                  116,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "realm"
+              },
+              {
+                "kind": "account",
+                "path": "proposer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "proposal",
+          "docs": [
+            "The id is the realm's running counter, so proposals can be listed by deriving 0..count."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  111,
+                  112,
+                  111,
+                  115,
+                  97,
+                  108
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "realm"
+              },
+              {
+                "kind": "account",
+                "path": "realm.proposal_count",
+                "account": "Realm"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "name": "description_uri",
+          "type": "string"
+        },
+        {
+          "name": "description_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "voting_secs",
+          "type": "i64"
+        },
+        {
+          "name": "weight_mode",
+          "type": {
+            "defined": {
+              "name": "WeightMode"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "create_voter",
+      "discriminator": [
+        6,
+        24,
+        245,
+        52,
+        243,
+        255,
+        148,
+        25
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "docs": [
+            "Pays rent and owns the voter record."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "realm"
+        },
+        {
+          "name": "voter",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  111,
+                  116,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "realm"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "member_badge",
+          "docs": [
+            "Badge account of `owner`. Needed only when the realm has a membership gate."
+          ],
+          "optional": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "deposit",
+      "discriminator": [
+        242,
+        35,
+        198,
+        137,
+        82,
+        225,
+        242,
+        182
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "realm",
+          "writable": true
+        },
+        {
+          "name": "voter",
+          "docs": [
+            "The seeds include the signer, so nobody can deposit into someone else's record."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  111,
+                  116,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "realm"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "governance_mint"
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "realm"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_token_account",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "enable_membership_gate",
+      "discriminator": [
+        218,
+        77,
+        188,
+        13,
+        244,
+        249,
+        113,
+        137
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "realm"
+          ]
+        },
+        {
+          "name": "realm",
+          "writable": true
+        },
+        {
+          "name": "membership_mint",
+          "docs": [
+            "The badge mint. It must belong to the Token-2022 program because it needs extensions."
+          ]
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "finalize_proposal",
+      "discriminator": [
+        23,
+        68,
+        51,
+        167,
+        109,
+        173,
+        187,
+        164
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "realm",
+          "relations": [
+            "proposal",
+            "proposer_voter"
+          ]
+        },
+        {
+          "name": "proposal",
+          "writable": true
+        },
+        {
+          "name": "proposer_voter",
+          "docs": [
+            "The proposer's record, to release their open-proposal slot."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  111,
+                  116,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "realm"
+              },
+              {
+                "kind": "account",
+                "path": "proposal.proposer",
+                "account": "Proposal"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "initialize_realm",
+      "discriminator": [
+        252,
+        61,
+        206,
+        50,
+        109,
+        163,
+        242,
+        27
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "docs": [
+            "Pays rent for the realm and the vault, and becomes the realm authority."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "governance_mint",
+          "docs": [
+            "Governance token. Must belong to the token program passed below."
+          ]
+        },
+        {
+          "name": "realm",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  97,
+                  108,
+                  109
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "authority"
+              },
+              {
+                "kind": "arg",
+                "path": "args.name"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "docs": [
+            "Holds every deposit. Its owner is the realm PDA, so only this program can move funds."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "realm"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "InitializeRealmArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "issue_membership",
+      "discriminator": [
+        249,
+        56,
+        118,
+        255,
+        30,
+        18,
+        140,
+        60
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "realm"
+          ]
+        },
+        {
+          "name": "realm"
+        },
+        {
+          "name": "membership_mint",
+          "writable": true
+        },
+        {
+          "name": "member"
+        },
+        {
+          "name": "member_badge",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "revoke_membership",
+      "discriminator": [
+        109,
+        67,
+        109,
+        170,
+        189,
+        213,
+        233,
+        204
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "realm"
+          ]
+        },
+        {
+          "name": "realm"
+        },
+        {
+          "name": "membership_mint",
+          "writable": true
+        },
+        {
+          "name": "member"
+        },
+        {
+          "name": "member_badge",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "withdraw",
+      "discriminator": [
+        183,
+        18,
+        70,
+        156,
+        148,
+        109,
+        161,
+        34
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "realm",
+          "writable": true
+        },
+        {
+          "name": "voter",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  111,
+                  116,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "realm"
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "governance_mint"
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "realm"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_token_account",
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Proposal",
+      "discriminator": [
+        26,
+        94,
+        189,
+        187,
+        116,
+        136,
+        53,
+        33
+      ]
+    },
+    {
+      "name": "Realm",
+      "discriminator": [
+        197,
+        236,
+        164,
+        155,
+        120,
+        56,
+        152,
+        56
+      ]
+    },
+    {
+      "name": "VoteRecord",
+      "discriminator": [
+        112,
+        9,
+        123,
+        165,
+        234,
+        9,
+        157,
+        167
+      ]
+    },
+    {
+      "name": "Voter",
+      "discriminator": [
+        241,
+        93,
+        35,
+        191,
+        254,
+        147,
+        17,
+        202
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "DelegateSet",
+      "discriminator": [
+        103,
+        126,
+        239,
+        131,
+        201,
+        31,
+        212,
+        253
+      ]
+    },
+    {
+      "name": "Deposited",
+      "discriminator": [
+        111,
+        141,
+        26,
+        45,
+        161,
+        35,
+        100,
+        57
+      ]
+    },
+    {
+      "name": "MemberIssued",
+      "discriminator": [
+        223,
+        193,
+        142,
+        219,
+        78,
+        233,
+        26,
+        251
+      ]
+    },
+    {
+      "name": "MemberRevoked",
+      "discriminator": [
+        115,
+        99,
+        221,
+        144,
+        61,
+        53,
+        67,
+        24
+      ]
+    },
+    {
+      "name": "MembershipGateEnabled",
+      "discriminator": [
+        131,
+        151,
+        195,
+        84,
+        93,
+        146,
+        144,
+        125
+      ]
+    },
+    {
+      "name": "ProposalActivated",
+      "discriminator": [
+        165,
+        205,
+        106,
+        34,
+        20,
+        77,
+        79,
+        219
+      ]
+    },
+    {
+      "name": "ProposalCancelled",
+      "discriminator": [
+        253,
+        59,
+        104,
+        46,
+        129,
+        78,
+        9,
+        14
+      ]
+    },
+    {
+      "name": "ProposalClosed",
+      "discriminator": [
+        57,
+        90,
+        47,
+        164,
+        105,
+        55,
+        97,
+        27
+      ]
+    },
+    {
+      "name": "ProposalCreated",
+      "discriminator": [
+        186,
+        8,
+        160,
+        108,
+        81,
+        13,
+        51,
+        206
+      ]
+    },
+    {
+      "name": "ProposalFinalized",
+      "discriminator": [
+        159,
+        104,
+        210,
+        220,
+        86,
+        209,
+        61,
+        51
+      ]
+    },
+    {
+      "name": "RealmCreated",
+      "discriminator": [
+        229,
+        213,
+        227,
+        122,
+        30,
+        128,
+        253,
+        170
+      ]
+    },
+    {
+      "name": "RealmUpdated",
+      "discriminator": [
+        235,
+        24,
+        64,
+        171,
+        184,
+        6,
+        170,
+        226
+      ]
+    },
+    {
+      "name": "VoteCast",
+      "discriminator": [
+        39,
+        53,
+        195,
+        104,
+        188,
+        17,
+        225,
+        213
+      ]
+    },
+    {
+      "name": "VoteChanged",
+      "discriminator": [
+        79,
+        26,
+        11,
+        164,
+        223,
+        15,
+        1,
+        154
+      ]
+    },
+    {
+      "name": "VoterCreated",
+      "discriminator": [
+        211,
+        244,
+        166,
+        5,
+        238,
+        33,
+        110,
+        76
+      ]
+    },
+    {
+      "name": "Withdrawn",
+      "discriminator": [
+        20,
+        89,
+        223,
+        198,
+        194,
+        124,
+        219,
+        13
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "Unauthorized",
+      "msg": "Signer is not allowed to perform this action"
+    },
+    {
+      "code": 6001,
+      "name": "InvalidState",
+      "msg": "Proposal is not in a state that allows this action"
+    },
+    {
+      "code": 6002,
+      "name": "VotingNotStarted",
+      "msg": "Voting has not started yet"
+    },
+    {
+      "code": 6003,
+      "name": "VotingEnded",
+      "msg": "Voting period has ended"
+    },
+    {
+      "code": 6004,
+      "name": "VotingNotEnded",
+      "msg": "Voting period has not ended yet"
+    },
+    {
+      "code": 6005,
+      "name": "ZeroAmount",
+      "msg": "Amount must be greater than zero"
+    },
+    {
+      "code": 6006,
+      "name": "InsufficientDeposit",
+      "msg": "Deposited balance is lower than the requested amount"
+    },
+    {
+      "code": 6007,
+      "name": "TokensLocked",
+      "msg": "Tokens are locked until the lock expires and active proposals finish"
+    },
+    {
+      "code": 6008,
+      "name": "BelowProposalThreshold",
+      "msg": "Deposited weight is below the minimum required to create a proposal"
+    },
+    {
+      "code": 6009,
+      "name": "TooManyActiveProposals",
+      "msg": "Too many active proposals for this proposer"
+    },
+    {
+      "code": 6010,
+      "name": "InvalidBps",
+      "msg": "Basis points value is out of range"
+    },
+    {
+      "code": 6011,
+      "name": "InvalidDuration",
+      "msg": "Voting duration is outside the allowed range"
+    },
+    {
+      "code": 6012,
+      "name": "StringTooLong",
+      "msg": "Text is longer than the allowed maximum"
+    },
+    {
+      "code": 6013,
+      "name": "WrongMint",
+      "msg": "Mint does not match the one configured for this realm"
+    },
+    {
+      "code": 6014,
+      "name": "NotAMember",
+      "msg": "Voter does not hold the membership badge"
+    },
+    {
+      "code": 6015,
+      "name": "Overflow",
+      "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6016,
+      "name": "SameChoice",
+      "msg": "New vote choice equals the current one"
+    },
+    {
+      "code": 6017,
+      "name": "HasVotes",
+      "msg": "Proposal already has votes"
+    },
+    {
+      "code": 6018,
+      "name": "NoWeight",
+      "msg": "Voter has no voting weight"
+    },
+    {
+      "code": 6019,
+      "name": "UnsupportedMintExtension",
+      "msg": "Mint uses a Token-2022 extension this program does not support"
+    },
+    {
+      "code": 6020,
+      "name": "ProposalNotTerminal",
+      "msg": "Proposal is not in a terminal state"
+    },
+    {
+      "code": 6021,
+      "name": "DepositTooLate",
+      "msg": "Deposit was made after voting started, so it cannot vote on this proposal"
+    }
+  ],
+  "types": [
+    {
+      "name": "DelegateSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "realm",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "delegate",
+            "type": {
+              "option": "pubkey"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Deposited",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "realm",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "docs": [
+              "Amount actually credited (vault balance delta), not the requested amount."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "total_deposited",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "InitializeRealmArgs",
+      "docs": [
+        "Arguments grouped in one struct so the PDA seeds can read `args.name`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "min_weight_to_propose",
+            "type": "u64"
+          },
+          {
+            "name": "min_voting_secs",
+            "type": "i64"
+          },
+          {
+            "name": "max_voting_secs",
+            "type": "i64"
+          },
+          {
+            "name": "quorum_bps",
+            "type": "u16"
+          },
+          {
+            "name": "pass_threshold_bps",
+            "type": "u16"
+          },
+          {
+            "name": "max_active_proposals",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MemberIssued",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "realm",
+            "type": "pubkey"
+          },
+          {
+            "name": "member",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MemberRevoked",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "realm",
+            "type": "pubkey"
+          },
+          {
+            "name": "member",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MembershipGateEnabled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "realm",
+            "type": "pubkey"
+          },
+          {
+            "name": "membership_mint",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Proposal",
+      "docs": [
+        "A proposal. PDA seeds: `[PROPOSAL_SEED, realm, id_le_bytes]`.",
+        "`realm` is the first field so memcmp filters at offset 8 work."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "realm",
+            "type": "pubkey"
+          },
+          {
+            "name": "id",
+            "type": "u64"
+          },
+          {
+            "name": "proposer",
+            "type": "pubkey"
+          },
+          {
+            "name": "title",
+            "type": "string"
+          },
+          {
+            "name": "description_uri",
+            "type": "string"
+          },
+          {
+            "name": "description_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "type": {
+              "defined": {
+                "name": "ProposalState"
+              }
+            }
+          },
+          {
+            "name": "weight_mode",
+            "type": {
+              "defined": {
+                "name": "WeightMode"
+              }
+            }
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "voting_secs",
+            "type": "i64"
+          },
+          {
+            "name": "voting_starts_at",
+            "type": "i64"
+          },
+          {
+            "name": "voting_ends_at",
+            "type": "i64"
+          },
+          {
+            "name": "quorum_bps",
+            "docs": [
+              "Snapshot of the realm parameters at creation."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "pass_threshold_bps",
+            "type": "u16"
+          },
+          {
+            "name": "quorum_base",
+            "docs": [
+              "`realm.total_deposited` at activation."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "yes_weight",
+            "type": "u128"
+          },
+          {
+            "name": "no_weight",
+            "type": "u128"
+          },
+          {
+            "name": "abstain_weight",
+            "type": "u128"
+          },
+          {
+            "name": "participating_raw",
+            "docs": [
+              "Sum of raw deposited tokens that took part (mode independent)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "vote_count",
+            "type": "u32"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ProposalActivated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "proposal",
+            "type": "pubkey"
+          },
+          {
+            "name": "voting_starts_at",
+            "type": "i64"
+          },
+          {
+            "name": "voting_ends_at",
+            "type": "i64"
+          },
+          {
+            "name": "quorum_base",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ProposalCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "proposal",
+            "type": "pubkey"
+          },
+          {
+            "name": "cancelled_by",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ProposalClosed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "proposal",
+            "type": "pubkey"
+          },
+          {
+            "name": "proposer",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ProposalCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "realm",
+            "type": "pubkey"
+          },
+          {
+            "name": "proposal",
+            "type": "pubkey"
+          },
+          {
+            "name": "id",
+            "type": "u64"
+          },
+          {
+            "name": "proposer",
+            "type": "pubkey"
+          },
+          {
+            "name": "weight_mode",
+            "type": {
+              "defined": {
+                "name": "WeightMode"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ProposalFinalized",
+      "docs": [
+        "Full tally, so the result survives `close_proposal`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "proposal",
+            "type": "pubkey"
+          },
+          {
+            "name": "state",
+            "type": {
+              "defined": {
+                "name": "ProposalState"
+              }
+            }
+          },
+          {
+            "name": "yes_weight",
+            "type": "u128"
+          },
+          {
+            "name": "no_weight",
+            "type": "u128"
+          },
+          {
+            "name": "abstain_weight",
+            "type": "u128"
+          },
+          {
+            "name": "participating_raw",
+            "type": "u64"
+          },
+          {
+            "name": "quorum_base",
+            "type": "u64"
+          },
+          {
+            "name": "vote_count",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ProposalState",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Draft"
+          },
+          {
+            "name": "Active"
+          },
+          {
+            "name": "Succeeded"
+          },
+          {
+            "name": "Defeated"
+          },
+          {
+            "name": "Cancelled"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Realm",
+      "docs": [
+        "Governance configuration. PDA seeds: `[REALM_SEED, authority, name]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "governance_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "governance_token_program",
+            "type": "pubkey"
+          },
+          {
+            "name": "membership_mint",
+            "docs": [
+              "Membership badge mint. `Pubkey::default()` means \"no gate\"."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "min_weight_to_propose",
+            "type": "u64"
+          },
+          {
+            "name": "min_voting_secs",
+            "type": "i64"
+          },
+          {
+            "name": "max_voting_secs",
+            "type": "i64"
+          },
+          {
+            "name": "quorum_bps",
+            "type": "u16"
+          },
+          {
+            "name": "pass_threshold_bps",
+            "type": "u16"
+          },
+          {
+            "name": "max_active_proposals",
+            "type": "u8"
+          },
+          {
+            "name": "proposal_count",
+            "type": "u64"
+          },
+          {
+            "name": "total_deposited",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "vault_bump",
+            "type": "u8"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": [
+                "u8",
+                64
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "RealmCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "realm",
+            "type": "pubkey"
+          },
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "governance_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "quorum_bps",
+            "type": "u16"
+          },
+          {
+            "name": "pass_threshold_bps",
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RealmUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "realm",
+            "type": "pubkey"
+          },
+          {
+            "name": "quorum_bps",
+            "type": "u16"
+          },
+          {
+            "name": "pass_threshold_bps",
+            "type": "u16"
+          },
+          {
+            "name": "min_weight_to_propose",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VoteCast",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "proposal",
+            "type": "pubkey"
+          },
+          {
+            "name": "voter",
+            "type": "pubkey"
+          },
+          {
+            "name": "choice",
+            "type": {
+              "defined": {
+                "name": "VoteChoice"
+              }
+            }
+          },
+          {
+            "name": "raw_amount",
+            "type": "u64"
+          },
+          {
+            "name": "weight",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VoteChanged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "proposal",
+            "type": "pubkey"
+          },
+          {
+            "name": "voter",
+            "type": "pubkey"
+          },
+          {
+            "name": "old_choice",
+            "type": {
+              "defined": {
+                "name": "VoteChoice"
+              }
+            }
+          },
+          {
+            "name": "new_choice",
+            "type": {
+              "defined": {
+                "name": "VoteChoice"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "VoteChoice",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Yes"
+          },
+          {
+            "name": "No"
+          },
+          {
+            "name": "Abstain"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VoteRecord",
+      "docs": [
+        "One vote per (proposal, voter). PDA seeds: `[VOTE_SEED, proposal, voter_owner]`.",
+        "A second `init` on the same PDA fails, which is the duplicate-vote guard."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "proposal",
+            "type": "pubkey"
+          },
+          {
+            "name": "voter",
+            "type": "pubkey"
+          },
+          {
+            "name": "choice",
+            "type": {
+              "defined": {
+                "name": "VoteChoice"
+              }
+            }
+          },
+          {
+            "name": "raw_amount",
+            "type": "u64"
+          },
+          {
+            "name": "weight",
+            "type": "u64"
+          },
+          {
+            "name": "voted_at",
+            "type": "i64"
+          },
+          {
+            "name": "change_count",
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": [
+                "u8",
+                16
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Voter",
+      "docs": [
+        "A member's deposit record. PDA seeds: `[VOTER_SEED, realm, owner]`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "realm",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "delegate",
+            "type": {
+              "option": "pubkey"
+            }
+          },
+          {
+            "name": "deposited",
+            "type": "u64"
+          },
+          {
+            "name": "lock_until",
+            "docs": [
+              "Deposit cannot be withdrawn before this unix timestamp."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "last_deposit_at",
+            "docs": [
+              "Unix timestamp of the latest deposit. Votes need `last_deposit_at <= proposal.voting_starts_at`."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "active_proposals",
+            "type": "u8"
+          },
+          {
+            "name": "votes_cast",
+            "type": "u32"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "reserved",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "VoterCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "realm",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "WeightMode",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Linear"
+          },
+          {
+            "name": "Quadratic"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Withdrawn",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "realm",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "total_deposited",
+            "type": "u64"
+          }
+        ]
+      }
+    }
+  ],
+  "constants": [
+    {
+      "name": "PROPOSAL_SEED",
+      "type": "bytes",
+      "value": "[112, 114, 111, 112, 111, 115, 97, 108]"
+    },
+    {
+      "name": "REALM_SEED",
+      "type": "bytes",
+      "value": "[114, 101, 97, 108, 109]"
+    },
+    {
+      "name": "VAULT_SEED",
+      "type": "bytes",
+      "value": "[118, 97, 117, 108, 116]"
+    },
+    {
+      "name": "VOTER_SEED",
+      "type": "bytes",
+      "value": "[118, 111, 116, 101, 114]"
+    },
+    {
+      "name": "VOTE_SEED",
+      "type": "bytes",
+      "value": "[118, 111, 116, 101]"
+    }
+  ]
+}

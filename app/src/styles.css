@@ -1,0 +1,22 @@
+:root { color-scheme: dark; --bg:#0f1115; --card:#181b22; --line:#272b35; --fg:#e8eaf0; --mute:#8b93a7; --yes:#3ecf8e; --no:#ef5b5b; --abs:#7b8498; --accent:#8b7cf6; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; }
+.shell { max-width:760px; margin:0 auto; padding:24px 16px 64px; }
+header { display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; }
+h1 { font-size:20px; margin:0; } h2 { margin:0 0 8px; font-size:18px; } h3 { margin:0; font-size:16px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+label { display:block; color:var(--mute); font-size:13px; margin-bottom:6px; }
+.row { display:flex; gap:8px; }
+input { flex:1; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:9px 10px; font:inherit; min-width:0; }
+button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 14px; font:inherit; cursor:pointer; }
+button.ghost { background:transparent; border:1px solid var(--line); color:var(--fg); }
+button:disabled { opacity:.5; cursor:default; }
+.error { color:var(--no); margin:10px 0 0; } .hint, .meta { color:var(--mute); font-size:13px; margin:8px 0 0; }
+dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; margin:0; }
+dt { color:var(--mute); font-size:12px; } dd { margin:0; }
+.top { display:flex; justify-content:space-between; gap:12px; align-items:start; }
+.badge { font-size:12px; padding:2px 9px; border-radius:99px; border:1px solid var(--line); text-transform:capitalize; white-space:nowrap; }
+.badge.active { color:var(--accent); border-color:var(--accent); } .badge.succeeded { color:var(--yes); border-color:var(--yes); }
+.badge.defeated, .badge.cancelled { color:var(--no); border-color:var(--no); }
+.bar { display:flex; height:8px; border-radius:99px; overflow:hidden; background:var(--line); margin-top:12px; }
+.bar .yes { background:var(--yes); } .bar .no { background:var(--no); } .bar .abstain { background:var(--abs); }
