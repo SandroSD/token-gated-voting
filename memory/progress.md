@@ -8,10 +8,12 @@ Done (all pushed; `cargo test` 48 and `anchor test` 73 green)
 - Instructions (all 14 planned + `enable_membership_gate`): `initialize_realm` (rejects unsafe Token-2022 extensions on the governance mint), `create_voter` and `cast_vote` (badge gate), `deposit`, `withdraw`, `create_proposal`, `activate_proposal`, `finalize_proposal` (permissionless), `cancel_proposal`, `enable_membership_gate`, `issue_membership`, `revoke_membership`, `close_vote_record`, `close_proposal`. Votes are Linear or Quadratic.
 - Tests: 48 Rust unit tests + 73 mocha tests (plan #1 to #15, #17 to #21, #26, #28, #30, #31 done).
 
+Devnet: deployed (v3 build) and `scripts/smoke-devnet.ts` green on 2026-12-28. See docs/decisions.md for the v3 build steps.
+
 Next (build order)
-1. Devnet deploy + smoke script `scripts/smoke-devnet.ts` (real voting window of about a minute).
+1. Decide: stay on Anchor 1.1.2 with the manual v3 build, or move to Anchor 1.2.x (builds v3 by default; re-run all tests).
 2. Optional extras: `change_vote`, `set_delegate`, `update_realm_config` (cut first if time is short).
-3. Frontend (5 screens + admin panel to issue / revoke badges), README + design note.
+3. Frontend (5 screens + admin panel to issue / revoke badges; dedicated RPC endpoint), README + design note.
 
 Open notes
 - `create_voter` gate and the Token-2022 extension check are deferred to the badge step.
