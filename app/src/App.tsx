@@ -9,6 +9,7 @@ import { explainError } from "./lib/errors";
 import { DEFAULT_REALM, RPC_URL } from "./config";
 import { ProposalList } from "./components/ProposalList";
 import { MyAccount } from "./components/MyAccount";
+import { CreateProposal } from "./components/CreateProposal";
 import type { RealmData, ProposalData } from "./lib/types";
 
 const STORAGE_KEY = "tgv.realm";
@@ -114,7 +115,10 @@ export default function App() {
             </dl>
           </section>
           {realmKey && <MyAccount realmKey={realmKey} realm={realm} decimals={decimals} onChanged={() => load(realmKey)} />}
-          <ProposalList proposals={proposals} decimals={decimals} />
+          {realmKey && <CreateProposal realmKey={realmKey} realm={realm} onChanged={() => load(realmKey)} />}
+          {realmKey && (
+            <ProposalList realmKey={realmKey} realm={realm} proposals={proposals} decimals={decimals} onChanged={() => load(realmKey)} />
+          )}
         </>
       )}
     </div>

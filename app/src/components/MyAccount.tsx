@@ -5,6 +5,7 @@ import { PublicKey, SystemProgram } from "@solana/web3.js";
 import { useProgram } from "../lib/program";
 import { vaultPda, voterPda } from "../lib/pdas";
 import { explainError } from "../lib/errors";
+import { withRetry } from "../lib/retry";
 import { toRaw, tokens, when } from "../lib/format";
 import type { RealmData } from "../lib/types";
 
@@ -50,7 +51,7 @@ export function MyAccount({ realmKey, realm, decimals, onChanged }: Props) {
     setBusy(true);
     setMsg(`${label}... confirm in your wallet`);
     try {
-      const sig = await fn();
+      const sig = await withRetry(fn);
       setMsg(`${label}: done (${sig.slice(0, 8)}...)`);
       setAmount("");
       await refresh();

@@ -20,3 +20,6 @@ dt { color:var(--mute); font-size:12px; } dd { margin:0; }
 .badge.defeated, .badge.cancelled { color:var(--no); border-color:var(--no); }
 .bar { display:flex; height:8px; border-radius:99px; overflow:hidden; background:var(--line); margin-top:12px; }
 .bar .yes { background:var(--yes); } .bar .no { background:var(--no); } .bar .abstain { background:var(--abs); }
+select { background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:9px 10px; font:inherit; }
+.actions { margin-top:12px; flex-wrap:wrap; }
+.card h2 + label, .card label + input { margin-top:0; }
